@@ -24,8 +24,8 @@ wheels/
 *.egg-info/
 .installed.cfg
 *.egg
-docs/*
-!docs/demo.svg
+# Documentation is tracked
+!docs/
 
 # Virtual environments
 venv/

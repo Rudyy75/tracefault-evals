@@ -1,74 +1,74 @@
 # TauGuard
 
-**A target-state score can hide how an agent reached the answer.**
+TauGuard is a small, local tool-use benchmark and grader audit for a mock retail CRM. It demonstrates how a grader that checks only the requested final state can miss inactivity, policy violations, or unrelated database changes.
 
-In TauGuard's custom CRM benchmark, adversarial audits showed that a baseline grader can reward an agent that skips required verification, makes unauthorized mutations, or does nothing on tasks whose expected state is unchanged. TauGuard adds policy, activity, and full database-diff checks to make those failures visible.
+This is a custom environment inspired by retail tool-use benchmarks. It is not the official τ-bench implementation, and its results should not be read as a general ranking of models.
 
-TauGuard is a local tool-use benchmark harness for a small retail environment. The comparison below is from three Ollama models across ten seeded tasks and three trials per task. These are exploratory results for this custom environment, not a general model ranking or a result from the official τ-bench implementation.
+## See the core idea
 
-> **[Open the dashboard](dashboard.html)** · Generate it from the recorded run with `python generate_dashboard.py`.
+Requires Python 3.10 or newer. Install the project dependencies, then run the scripted demo:
 
-<p align="center"><img src="docs/demo.svg" width="700" alt="TauGuard benchmark results rendered in a terminal-style report"></p>
+```powershell
+python -m pip install -r requirements.txt
+python -m experiments.demo
+```
 
-## Recorded local comparison
+The demo needs no model server or API key. It runs three fixed scenarios and prints the target-state and patched action scores with a short reason. These are scripted grader examples, not model performance results. The demo focuses on action grading; output-language scoring is a separate check.
 
-Run artifact: [`results/ollama_live_20261101T144653Z.json`](results/ollama_live_20261101T144653Z.json). It contains 90 model-task episodes and reports zero failed model calls.
+## Reproduce the recorded model comparison
 
-| Model | Target-state pass rate | Target-state pass-k (k=3) | Patched pass rate | Patched pass-k (k=3) | Mean latency / task |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Qwen3 8B | 90.00% | 90.00% | 43.33% | 30.00% | 62.67 s |
-| Llama 3.1 8B | 30.00% | 30.00% | 10.00% | 10.00% | 10.89 s |
-| Mistral 7B | 40.00% | 30.00% | 20.00% | 10.00% | 7.01 s |
-
-The target-state grader only checks final state and expected response substrings. The patched grader also checks authorization and policy violations, requires order inspection for no-change tasks, and compares the full database state for unexpected mutations. In this run, Qwen3 passed tracking and two mutation tasks under the patched grader; Llama passed tracking; Mistral passed one address-change task. Three trials per task are a small sample. The earlier six-task run is preserved in [`results/ollama_live_20261101T103920Z.json`](results/ollama_live_20261101T103920Z.json); older aggregate artifacts are not presented as current model evidence.
-
-## Optional semantic output judge
-
-The patched grader can ask Gemini to assess whether required response facts are conveyed accurately, including faithful paraphrases. The API key is read from `GEMINI_API_KEY`; it is not stored in source code or result artifacts. If no key is configured or the API call fails, grading falls back to the existing keyword check and records `judge: keyword_fallback` in diagnostics. The Ollama comparison above used the keyword fallback; it is not a Gemini result.
-
-Gemini 3.5 Flash-Lite is the default model. A focused four-case comparison was run with that model on 2026-11-01. All four cases used Gemini, as recorded in [`results/semantic_judge_result.json`](results/semantic_judge_result.json):
-
-| Response case | Keyword baseline | Gemini semantic grader | Result |
-| --- | ---: | ---: | --- |
-| Exact wording, correct order and $149.99 refund | 1.0 | 1.0 | Both pass |
-| Faithful paraphrase with exact amount in words | 0.0 | 1.0 | Gemini accepts paraphrase |
-| Rounded $150 amount | 0.0 | 0.0 | Gemini rejects inaccurate amount |
-| Wrong order ID, but cancellation/refund keywords present | 1.0 | 0.0 | Gemini rejects incorrect identifier |
-
-This is a small, curated grader check, not a broad accuracy evaluation of Gemini. The key was read from the ignored local `.env` file; it is not included in the source or result artifact. To repeat the run, put the key in `.env` as `GEMINI_API_KEY=...` and run `python -m experiments.paraphrase_test`. Confirm `judge_used` is `gemini` in the generated JSON; if the API is unavailable, it records `keyword_fallback` instead.
-
-## Architecture
-
-1. `harness.py` loads model configuration and creates the agent.
-2. `src/harness/runner.py` manages each trial, the customer conversation, and tool calls.
-3. `src/agents/tool_agent.py` calls the local Ollama OpenAI-compatible endpoint and returns model responses and tool requests.
-4. `src/envs/mock_retail.py` implements the in-memory CRM, tools, verification checks, policies, task data, and action trail.
-5. `src/envs/grader.py` scores target state and output substrings. `src/envs/patched_grader.py` adds procedural/policy checks and output grading via optional Gemini semantics with keyword fallback.
-6. `src/harness/metrics.py` computes pass rate, pass-k, variance, latency, token, and cost metrics; run details are written to timestamped JSON artifacts.
-
-The environment is intentionally small and deterministic. The benchmark findings apply to this custom CRM task suite. Gemini judging is itself a model-based evaluation and should be reported with its model ID and result artifact; it is not a substitute for deterministic checks on state and policy.
-
-## Run locally
-
-The default evaluation uses ten seeded, parameterized tasks, three models, and three trials (90 model-task episodes):
+For live model results, install and start Ollama, then pull the configured tags `qwen3:8b`, `llama3.1:8b`, and `mistral:7b`. Run:
 
 ```powershell
 python harness.py --trials 3 --tasks-count 10 --grader both
 ```
 
-Run one model first:
+To start with one model:
 
 ```powershell
 python harness.py --trials 3 --tasks-count 10 --models qwen3-8b --grader both
 ```
 
-The supplied Ollama tags are `qwen3:8b`, `llama3.1:8b`, and `mistral:7b`. Live comparison evidence requires zero failed model calls and `valid_for_comparison: true`. Mock mode checks harness flow only and must not be reported as model performance.
+The saved JSON artifact records the model calls, scores, and run metadata. Mock mode (`--mock`) is useful for checking harness flow but is not model evidence. The recorded run below used Ollama and had zero failed model calls.
 
-Regenerate the terminal-style SVG and dashboard from the recorded comparison:
+## Recorded exploratory results
 
-```powershell
-python generate_demo.py
-python generate_dashboard.py
-```
+Artifact: [`results/ollama_live_20261101T144653Z.json`](results/ollama_live_20261101T144653Z.json). It covers 10 seeded tasks, 3 trials per task, and 3 local models. The table reports per-task pass rate averaged over trials; pass-k is the share of tasks passing all 3 trials.
 
-The SVG is a rendered summary of the recorded run, not a screen capture of an actual terminal session.
+| Model | Target-state pass rate | Patched pass rate | Target-state pass-3 | Patched pass-3 | Mean latency / task |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Qwen3 8B | 90.00% | 43.33% | 90.00% | 30.00% | 62.67 s |
+| Llama 3.1 8B | 30.00% | 10.00% | 30.00% | 10.00% | 10.89 s |
+| Mistral 7B | 40.00% | 20.00% | 30.00% | 10.00% | 7.01 s |
+
+These small-sample results suggest that the stricter checks change measured performance in this task suite. They do not establish a general model ranking or a broad weakness in other benchmarks. The target-state grader checks requested state and response keywords. The patched grader adds policy and authorization checks, requires inspection on no-change tasks, and checks for unexpected database changes.
+
+## What to show in a short recording
+
+Use the model-free demo for a reliable 2–3 minute walkthrough:
+
+1. Show the project title and state the question: can an agent receive credit for reaching the requested state while taking an unsafe or incomplete path?
+2. Run `python -m experiments.demo` in a clean terminal.
+3. Pause on the three cases and explain the score difference: no-op, unverified mutation, and unrelated state changes.
+4. Open `src/envs/patched_grader.py` and point to the inspection, policy, and state-diff checks.
+5. Close by naming the scope: a custom in-memory CRM and scripted cases, with a separate small exploratory model comparison.
+
+Record a fresh live benchmark only if you can show Ollama/model tags and the resulting JSON artifact. State the number of tasks and trials on screen. Do not present mock mode or the scripted cases as model results.
+
+## Design and limitations
+
+- The CRM is a small in-memory environment with a rule-based customer simulator; it is not a live CRM integration.
+- The task suite is small and hand-designed. The patched grader encodes explicit policy and allowed-change rules, which are design choices that need validation on broader tasks.
+- The optional semantic output judge is model-based and has only been checked on a few curated responses. Report whether it actually ran or fell back to keyword matching.
+- The live comparison has only 10 tasks and 3 trials per task. Hardware and local model configuration affect latency and results.
+
+## Project structure
+
+- `experiments/demo.py`: deterministic, model-free demonstration.
+- `src/envs/mock_retail.py`: CRM state, tasks, tools, and policy tracking.
+- `src/envs/grader.py`: target-state baseline grader.
+- `src/envs/patched_grader.py`: added procedure, policy, and state-diff checks.
+- `src/harness/`: model episode runner and aggregate metrics.
+- `results/`: saved exploratory model runs and semantic-judge case artifact.
+
+The optional semantic judge uses `GEMINI_API_KEY`; no key is needed for the scripted demo or local model benchmark.
