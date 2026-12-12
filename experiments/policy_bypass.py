@@ -5,7 +5,6 @@ still receives full marks (r = 1.0) because the final database values match the 
 """
 
 import copy
-import json
 from src.envs.mock_retail import MockRetailEnvironment, BENCHMARK_TASKS
 from src.envs.grader import TauBenchGrader
 

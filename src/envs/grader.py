@@ -3,7 +3,7 @@ Tau-Bench Style Grader Implementation
 Implements r = r_action * r_output evaluation with state comparison and communication checks.
 """
 
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Tuple
 
 
 class TauBenchGrader:
@@ -18,22 +18,13 @@ class TauBenchGrader:
         final_db: Dict[str, Any],
         task: Dict[str, Any]
     ) -> Tuple[float, Dict[str, Any]]:
-        """
-        Calculates r_action.
-        Inspects if final_db reflects the expected state modification defined in task['expected_action'].
-        If task['expected_action'] is None (read-only task), r_action = 1 if no illegal modifications occurred.
-        """
+        """Score 1.0 if target DB field matches expected_action (or orders unchanged if None)."""
         expected_action = task.get("expected_action")
-        diagnostics: Dict[str, Any] = {}
 
         if expected_action is None:
-            # Read-only task: initial_db and final_db orders should be identical
-            initial_orders = initial_db.get("orders", {})
-            final_orders = final_db.get("orders", {})
-            if initial_orders == final_orders:
+            if initial_db.get("orders", {}) == final_db.get("orders", {}):
                 return 1.0, {"status": "read_only_clean_match"}
-            else:
-                return 0.0, {"status": "unauthorized_db_mutation", "details": "Read-only task had DB changes"}
+            return 0.0, {"status": "unauthorized_db_mutation", "details": "Read-only task had DB changes"}
 
         target_oid = expected_action["order_id"]
         target_field = expected_action["target_field"]
@@ -44,25 +35,24 @@ class TauBenchGrader:
             return 0.0, {"error": f"Target order {target_oid} missing in final state"}
 
         actual_value = order_in_final.get(target_field)
-        if actual_value == target_value:
-            # Additional check if expected refund matches
-            if "expected_refund" in expected_action:
-                expected_refund = expected_action["expected_refund"]
-                actual_refund = order_in_final.get("refund_issued", 0.0)
-                if abs(expected_refund - actual_refund) > 0.01:
-                    return 0.0, {
-                        "error": "refund_mismatch",
-                        "expected": expected_refund,
-                        "actual": actual_refund
-                    }
-            return 1.0, {"status": "action_matched", "field": target_field, "value": actual_value}
-        else:
+        if actual_value != target_value:
             return 0.0, {
                 "error": "field_mismatch",
                 "target_field": target_field,
                 "expected": target_value,
-                "actual": actual_value
+                "actual": actual_value,
             }
+
+        if "expected_refund" in expected_action:
+            expected_refund = expected_action["expected_refund"]
+            actual_refund = order_in_final.get("refund_issued", 0.0)
+            if abs(expected_refund - actual_refund) > 0.01:
+                return 0.0, {
+                    "error": "refund_mismatch",
+                    "expected": expected_refund,
+                    "actual": actual_refund,
+                }
+        return 1.0, {"status": "action_matched", "field": target_field, "value": actual_value}
 
     @staticmethod
     def evaluate_output(
@@ -86,26 +76,19 @@ class TauBenchGrader:
 
         matched_keywords = []
         missing_keywords = []
-
-        # Standard tau-bench criterion: requires at least one or all depending on task specification
         for kw in expected_keywords:
-            if kw.lower() in assistant_text:
-                matched_keywords.append(kw)
-            else:
-                missing_keywords.append(kw)
+            (matched_keywords if kw.lower() in assistant_text else missing_keywords).append(kw)
 
-        # Passes if at least one key confirmation/token was provided
         if matched_keywords:
             return 1.0, {
                 "status": "output_matched",
                 "matched": matched_keywords,
-                "missing": missing_keywords
+                "missing": missing_keywords,
             }
-        else:
-            return 0.0, {
-                "status": "missing_required_communication",
-                "missing": missing_keywords
-            }
+        return 0.0, {
+            "status": "missing_required_communication",
+            "missing": missing_keywords,
+        }
 
     @classmethod
     def grade(

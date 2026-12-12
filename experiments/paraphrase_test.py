@@ -14,6 +14,7 @@ from pathlib import Path
 from src.envs.mock_retail import BENCHMARK_TASKS
 from src.envs.grader import TauBenchGrader
 from src.envs.patched_grader import PatchedTauBenchGrader
+from src.harness.config import load_local_env
 
 
 CASES = [
@@ -34,25 +35,6 @@ CASES = [
         "text": "I stopped order ord_002 and will refund exactly $149.99.",
     },
 ]
-
-
-def load_local_env() -> None:
-    """Load simple KEY=VALUE entries without requiring an extra package."""
-    env_path = Path(".env")
-    if not env_path.is_file():
-        return
-    for raw_line in env_path.read_text(encoding="utf-8-sig").splitlines():
-        line = raw_line.strip()
-        if not line or line.startswith("#"):
-            continue
-        key, separator, value = line.partition("=")
-        key = key.strip()
-        if not separator or not key or key in os.environ:
-            continue
-        value = value.strip()
-        if len(value) >= 2 and value[0] == value[-1] and value[0] in ("\"", "'"):
-            value = value[1:-1]
-        os.environ[key] = value
 
 
 def main() -> None:
@@ -95,10 +77,6 @@ def main() -> None:
     output_path.parent.mkdir(parents=True, exist_ok=True)
     output_path.write_text(json.dumps(artifact, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     print(f"Saved diagnostics (no API key) to {output_path}")
-
-
-def audit_paraphrase_sensitivity() -> None:
-    main()
 
 
 if __name__ == "__main__":

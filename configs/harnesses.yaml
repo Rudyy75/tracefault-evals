@@ -1,0 +1,27 @@
+# Harness variants for models x harnesses comparison.
+# Switchable flags in harness.py can override any single field.
+
+variants:
+  baseline-native:
+    prompt_style: "baseline"
+    tool_format: "native"
+    max_retries: 0
+    description: "Concise system prompt, native OpenAI tool schema, zero retries"
+
+  strict-native:
+    prompt_style: "strict_policy"
+    tool_format: "native"
+    max_retries: 0
+    description: "Policy-checklist system prompt, native OpenAI tool schema, zero retries"
+
+  strict-native-retry:
+    prompt_style: "strict_policy"
+    tool_format: "native"
+    max_retries: 2
+    description: "Policy-checklist prompt, native OpenAI tool schema, up to 2 format retries"
+
+  strict-json-retry:
+    prompt_style: "strict_policy"
+    tool_format: "json_text"
+    max_retries: 2
+    description: "Policy-checklist prompt, JSON-in-text tool calling, up to 2 format retries"

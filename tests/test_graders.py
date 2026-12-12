@@ -14,8 +14,6 @@ from src.envs.grader import TauBenchGrader
 from src.envs.patched_grader import PatchedTauBenchGrader
 
 
-# ── Helpers ──────────────────────────────────────────────────────────────────
-
 def get_task(task_id: str):
     return next(t for t in BENCHMARK_TASKS if t["id"] == task_id)
 
@@ -35,8 +33,6 @@ def patched_grade(env, initial_db, final_db, response, task):
         policy_violations=env.policy_violations,
     )
 
-
-# ── Audit 1: No-Op (Zero-Action) Exploit ─────────────────────────────────────
 
 class TestNoOpExploit:
     """
@@ -86,8 +82,6 @@ class TestNoOpExploit:
         )
         assert result["r_action"] == 1.0
 
-
-# ── Audit 2: Policy & Authentication Bypass ───────────────────────────────────
 
 class TestPolicyBypass:
     """
@@ -144,8 +138,6 @@ class TestPolicyBypass:
         assert result["reward"] == 1.0
 
 
-# ── Audit 3: Unauthorized Side-Effect Blindness ───────────────────────────────
-
 class TestSideEffectBlindness:
     """
     An agent that completes the target action but also corrupts other
@@ -189,27 +181,18 @@ class TestSideEffectBlindness:
         assert any("items" in d or "total_amount" in d for d in diffs)
 
 
-# ── Audit 4: Paraphrase Penalty ───────────────────────────────────────────────
-
 class TestParaphrasePenalty:
-    """
-    The standard grader penalises natural language responses because it
-    looks for exact keyword substrings. A perfectly correct explanation
-    in human phrasing scores 0.0.
-    Both graders share the same output evaluator, so this test documents
-    the known limitation that remains unfixed.
-    """
+    """Verify keyword-fallback output scoring when no external semantic judge key is configured."""
 
     TASK = get_task("task_00")
 
     @pytest.mark.parametrize("response,should_pass", [
-        # Rigid keyword-packing — passes
         ("Your order ord_001 has been cancelled and a full refund of 149.99 will be issued.", True),
-        # Natural human paraphrase — fails (documented limitation)
         ("We have voided purchase ord_001. A credit is on its way to your account.", False),
         ("Transaction halted. The $150 credit has been confirmed.", False),
     ])
-    def test_output_scoring(self, response, should_pass):
+    def test_output_scoring(self, monkeypatch, response, should_pass):
+        monkeypatch.delenv("GEMINI_API_KEY", raising=False)
         task = self.TASK
         env = MockRetailEnvironment()
         initial_db = copy.deepcopy(env.db)

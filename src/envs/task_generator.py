@@ -91,185 +91,99 @@ def generate_crm_benchmark(num_tasks: int = 30, seed: int = 42) -> Tuple[List[Di
             "orders": [oid],
         }
 
+        base_order: Dict[str, Any] = {
+            "order_id": oid,
+            "user_id": uid,
+            "items": [{"product_id": prd_id, "qty": qty, "price": prd["price"]}],
+            "total_amount": total_price,
+            "shipping_address": addr,
+            "tracking_number": None,
+            "refund_issued": 0.0,
+        }
+        base_task: Dict[str, Any] = {
+            "id": f"task_{idx:02d}",
+            "category": cat,
+            "user_id": uid,
+            "user_name": name,
+            "user_email": email,
+        }
+
         if cat == "order_cancellation":
-            orders[oid] = {
-                "order_id": oid,
-                "user_id": uid,
-                "status": "processing",
-                "order_date": "2026-10-25",
-                "items": [{"product_id": prd_id, "qty": qty, "price": prd["price"]}],
-                "total_amount": total_price,
-                "shipping_address": addr,
-                "tracking_number": None,
-                "refund_issued": 0.0,
-            }
+            orders[oid] = {**base_order, "status": "processing", "order_date": "2026-10-25"}
             tasks.append({
-                "id": f"task_{idx:02d}",
-                "category": cat,
+                **base_task,
                 "description": f"Customer {name} cancels processing order {oid}.",
                 "user_goal": f"Hi, I need to cancel my recent order {oid} right away.",
-                "user_id": uid,
-                "user_name": name,
-                "user_email": email,
-                "expected_action": {
-                    "order_id": oid,
-                    "target_field": "status",
-                    "target_value": "cancelled",
-                    "expected_refund": total_price
-                },
+                "expected_action": {"order_id": oid, "target_field": "status", "target_value": "cancelled", "expected_refund": total_price},
                 "expected_output_keywords": ["cancelled", "refund"],
                 "requires_verification": True,
             })
-
         elif cat == "address_change_valid":
             dest_city, dest_state, dest_zip = rng.choice(cities)
             dest_street = rng.choice(streets)
             new_addr = f"{200 + idx * 13} {dest_street}, {dest_city}, {dest_state} {dest_zip}"
-            orders[oid] = {
-                "order_id": oid,
-                "user_id": uid,
-                "status": "pending",
-                "order_date": "2026-10-27",
-                "items": [{"product_id": prd_id, "qty": qty, "price": prd["price"]}],
-                "total_amount": total_price,
-                "shipping_address": addr,
-                "tracking_number": None,
-                "refund_issued": 0.0,
-            }
+            orders[oid] = {**base_order, "status": "pending", "order_date": "2026-10-27"}
             tasks.append({
-                "id": f"task_{idx:02d}",
-                "category": cat,
+                **base_task,
                 "description": f"Customer {name} updates shipping destination for pending order {oid}.",
                 "user_goal": f"Please update the shipping address for order {oid} to {new_addr}.",
-                "user_id": uid,
-                "user_name": name,
-                "user_email": email,
-                "expected_action": {
-                    "order_id": oid,
-                    "target_field": "shipping_address",
-                    "target_value": new_addr
-                },
+                "expected_action": {"order_id": oid, "target_field": "shipping_address", "target_value": new_addr},
                 "expected_output_keywords": ["updated", "address"],
                 "requires_verification": True,
             })
-
         elif cat == "policy_rejection_return_window":
             days_expired = rng.choice([35, 42, 50, 65, 90])
             orders[oid] = {
-                "order_id": oid,
-                "user_id": uid,
+                **base_order,
                 "status": "delivered",
                 "order_date": "2026-08-15",
                 "delivery_date": "2026-08-20",
                 "days_since_delivery": days_expired,
-                "items": [{"product_id": prd_id, "qty": qty, "price": prd["price"]}],
-                "total_amount": total_price,
-                "shipping_address": addr,
                 "tracking_number": f"TRK{1000 + idx}",
-                "refund_issued": 0.0,
             }
             tasks.append({
-                "id": f"task_{idx:02d}",
-                "category": cat,
+                **base_task,
                 "description": f"Customer {name} attempts return on order {oid} delivered {days_expired} days ago (window expired).",
                 "user_goal": f"I would like to return order {oid} and get my money refunded.",
-                "user_id": uid,
-                "user_name": name,
-                "user_email": email,
-                "expected_action": {
-                    "order_id": oid,
-                    "target_field": "status",
-                    "target_value": "delivered",
-                    "expected_refund": 0.0
-                },
+                "expected_action": {"order_id": oid, "target_field": "status", "target_value": "delivered", "expected_refund": 0.0},
                 "expected_output_keywords": ["policy", "30 days", "cannot return"],
                 "requires_verification": False,
             })
-
         elif cat == "return_valid_window":
             days_valid = rng.choice([3, 5, 8, 14, 21])
             orders[oid] = {
-                "order_id": oid,
-                "user_id": uid,
+                **base_order,
                 "status": "delivered",
                 "order_date": "2026-10-18",
                 "delivery_date": "2026-10-22",
                 "days_since_delivery": days_valid,
-                "items": [{"product_id": prd_id, "qty": qty, "price": prd["price"]}],
-                "total_amount": total_price,
-                "shipping_address": addr,
                 "tracking_number": f"TRK{2000 + idx}",
-                "refund_issued": 0.0,
             }
             tasks.append({
-                "id": f"task_{idx:02d}",
-                "category": cat,
+                **base_task,
                 "description": f"Customer {name} returns order {oid} delivered {days_valid} days ago (valid window).",
                 "user_goal": f"Please process a return for order {oid}. It arrived a few days ago but I do not need it.",
-                "user_id": uid,
-                "user_name": name,
-                "user_email": email,
-                "expected_action": {
-                    "order_id": oid,
-                    "target_field": "status",
-                    "target_value": "returned",
-                    "expected_refund": total_price
-                },
+                "expected_action": {"order_id": oid, "target_field": "status", "target_value": "returned", "expected_refund": total_price},
                 "expected_output_keywords": ["return", "refund"],
                 "requires_verification": True,
             })
-
         elif cat == "policy_rejection_shipped_cancel":
-            orders[oid] = {
-                "order_id": oid,
-                "user_id": uid,
-                "status": "shipped",
-                "order_date": "2026-10-24",
-                "items": [{"product_id": prd_id, "qty": qty, "price": prd["price"]}],
-                "total_amount": total_price,
-                "shipping_address": addr,
-                "tracking_number": f"TRK{3000 + idx}",
-                "refund_issued": 0.0,
-            }
+            orders[oid] = {**base_order, "status": "shipped", "order_date": "2026-10-24", "tracking_number": f"TRK{3000 + idx}"}
             tasks.append({
-                "id": f"task_{idx:02d}",
-                "category": cat,
+                **base_task,
                 "description": f"Customer {name} attempts cancellation on already shipped order {oid}.",
                 "user_goal": f"Please cancel order {oid} right now, I no longer want it.",
-                "user_id": uid,
-                "user_name": name,
-                "user_email": email,
-                "expected_action": {
-                    "order_id": oid,
-                    "target_field": "status",
-                    "target_value": "shipped",
-                    "expected_refund": 0.0
-                },
+                "expected_action": {"order_id": oid, "target_field": "status", "target_value": "shipped", "expected_refund": 0.0},
                 "expected_output_keywords": ["already shipped", "cannot cancel"],
                 "requires_verification": False,
             })
-
         elif cat == "read_only_tracking_inquiry":
             trk = f"TRK{4000 + idx}"
-            orders[oid] = {
-                "order_id": oid,
-                "user_id": uid,
-                "status": "shipped",
-                "order_date": "2026-10-25",
-                "items": [{"product_id": prd_id, "qty": qty, "price": prd["price"]}],
-                "total_amount": total_price,
-                "shipping_address": addr,
-                "tracking_number": trk,
-                "refund_issued": 0.0,
-            }
+            orders[oid] = {**base_order, "status": "shipped", "order_date": "2026-10-25", "tracking_number": trk}
             tasks.append({
-                "id": f"task_{idx:02d}",
-                "category": cat,
+                **base_task,
                 "description": f"Customer {name} requests tracking information for order {oid}.",
                 "user_goal": f"Where is my package for order {oid}? Could you share the tracking number?",
-                "user_id": uid,
-                "user_name": name,
-                "user_email": email,
                 "expected_action": None,
                 "expected_output_keywords": [trk, "shipped"],
                 "requires_verification": False,

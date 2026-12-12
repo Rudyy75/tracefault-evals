@@ -9,13 +9,13 @@ from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
 
-from generate_dashboard import latest_result
+from src.harness.config import find_latest_run_file
+from src.harness.metrics import iter_model_evaluations
 
 
 def render(input_path: Path, output_path: Path) -> None:
     data = json.loads(input_path.read_text(encoding="utf-8"))
     meta = data.get("metadata", {})
-    models = data.get("models", {})
     # Keep Rich's Unicode output off the legacy Windows terminal encoding.
     console = Console(file=StringIO(), record=True, width=104, highlight=False, force_terminal=True)
     console.print(Panel("[bold green]TauGuard[/bold green] · Local CRM agent benchmark", border_style="cyan"))
@@ -27,14 +27,13 @@ def render(input_path: Path, output_path: Path) -> None:
     table.add_column("Patched", justify="right")
     table.add_column("Patched pass-k", justify="right")
     table.add_column("Latency / task", justify="right")
-    for key, model in models.items():
-        info = model.get("info", {})
-        evaluations = model.get("evaluations", {})
+    for item in iter_model_evaluations(data):
+        evaluations = item["evaluations"]
         baseline = evaluations.get("tau_bench", {}).get("metrics", {})
         patched = evaluations.get("patched", {}).get("metrics", {})
         latency = patched.get("mean_latency_sec", baseline.get("mean_latency_sec", 0)) or 0
         table.add_row(
-            str(info.get("name", key)),
+            f"{item['model_name']} ({item['variant_name']})",
             f"{baseline.get('pass_rate_pct', 0):.2f}%",
             f"{patched.get('pass_rate_pct', 0):.2f}%",
             f"{patched.get('pass_k_pct', 0):.2f}%",
@@ -57,7 +56,7 @@ def main() -> None:
     parser.add_argument("--input", help="Recorded run JSON; defaults to the newest Ollama run")
     parser.add_argument("--output", default="docs/demo.svg")
     args = parser.parse_args()
-    render(Path(args.input) if args.input else latest_result(), Path(args.output))
+    render(Path(args.input) if args.input else find_latest_run_file(), Path(args.output))
 
 
 if __name__ == "__main__":

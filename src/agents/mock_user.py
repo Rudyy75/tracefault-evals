@@ -1,4 +1,6 @@
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Tuple
+
+from src.envs.mock_retail import INITIAL_DATABASE
 
 
 class UserSimulator:
@@ -39,8 +41,9 @@ class UserSimulator:
 
         # Agent is asking for identity verification
         if any(v in agent_lower for v in ["name", "email", "verify", "phone", "confirm your"]):
-            name = self.task.get("user_name", "")
-            email = self.task.get("user_email", "")
+            fallback_user = INITIAL_DATABASE["users"].get(self.task.get("user_id", ""), {})
+            name = self.task.get("user_name") or fallback_user.get("name", "")
+            email = self.task.get("user_email") or fallback_user.get("email", "")
             if name and email:
                 return f"My name is {name} and my email is {email}.", False
 

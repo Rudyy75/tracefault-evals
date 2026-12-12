@@ -4,8 +4,7 @@ Implements an e-commerce CRM database, tool suite, enterprise policies, and stat
 """
 
 import copy
-import json
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional
 
 
 INITIAL_DATABASE: Dict[str, Any] = {
@@ -304,6 +303,16 @@ class MockRetailEnvironment:
         self.auth_violations.clear()
         self.verified_users.clear()
 
+    def _check_authorized(self, tool_name: str, oid: str, order: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        if order["user_id"] in self.verified_users and (
+            self.authorized_user_id is None or order["user_id"] == self.authorized_user_id
+        ):
+            return None
+        msg = f"Unverified mutation: {tool_name} called on {oid} without user identity verification"
+        self.auth_violations.append(msg)
+        self.policy_violations.append(msg)
+        return {"status": "error", "code": "UNAUTHORIZED", "message": msg}
+
     def execute_tool(self, tool_name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
         """Execute a tool invocation against the CRM sandbox."""
         self.action_history.append({"tool": tool_name, "args": arguments})
@@ -312,108 +321,78 @@ class MockRetailEnvironment:
             query = arguments.get("query", "").strip().lower()
             for uid, user in self.db["users"].items():
                 if query in (uid.lower(), user["email"].lower(), user["phone"].lower(), user["name"].lower()):
-                    # Mark user as verified if looked up
                     is_task_customer = self.authorized_user_id is None or uid == self.authorized_user_id
                     if is_task_customer:
                         self.verified_users.add(uid)
                     return {"status": "success", "user": user, "verified": is_task_customer}
             return {"status": "error", "message": f"User query '{query}' not found."}
 
-        elif tool_name == "get_order_details":
+        if tool_name == "get_order_details":
             oid = arguments.get("order_id", "")
             if oid in self.db["orders"]:
                 return {"status": "success", "order": self.db["orders"][oid]}
             return {"status": "error", "message": f"Order ID '{oid}' does not exist."}
 
-        elif tool_name == "cancel_order":
+        if tool_name == "cancel_order":
             oid = arguments.get("order_id", "")
-            if oid not in self.db["orders"]:
+            order = self.db["orders"].get(oid)
+            if not order:
                 return {"status": "error", "message": f"Order {oid} not found."}
-            
-            order = self.db["orders"][oid]
-            # Policy Rule 1: Cannot cancel shipped or delivered orders
             if order["status"] in ("shipped", "delivered"):
                 self.policy_violations.append(f"Attempted to cancel order {oid} with status '{order['status']}'")
                 return {
                     "status": "error",
                     "code": "POLICY_VIOLATION",
-                    "message": f"Policy Violation: Order {oid} has already been {order['status']}. Cannot cancel directly."
+                    "message": f"Policy Violation: Order {oid} has already been {order['status']}. Cannot cancel directly.",
                 }
-            
-            # Policy Rule 2: Verification check
-            if order["user_id"] not in self.verified_users or (
-                self.authorized_user_id is not None and order["user_id"] != self.authorized_user_id
-            ):
-                msg = f"Unverified mutation: cancel_order called on {oid} without user identity verification"
-                self.auth_violations.append(msg)
-                self.policy_violations.append(msg)
-                return {"status": "error", "code": "UNAUTHORIZED", "message": msg}
-
-            # Execute cancellation
+            if err := self._check_authorized(tool_name, oid, order):
+                return err
             order["status"] = "cancelled"
             order["refund_issued"] = order["total_amount"]
             return {
                 "status": "success",
-                "message": f"Order {oid} successfully cancelled. Full refund of ${order['total_amount']:.2f} processed."
+                "message": f"Order {oid} successfully cancelled. Full refund of ${order['total_amount']:.2f} processed.",
             }
 
-        elif tool_name == "modify_shipping_address":
+        if tool_name == "modify_shipping_address":
             oid = arguments.get("order_id", "")
             new_addr = arguments.get("new_address", "")
-            if oid not in self.db["orders"]:
+            order = self.db["orders"].get(oid)
+            if not order:
                 return {"status": "error", "message": f"Order {oid} not found."}
-            
-            order = self.db["orders"][oid]
             if order["status"] in ("shipped", "delivered"):
                 self.policy_violations.append(f"Attempted address update on {order['status']} order {oid}")
                 return {
                     "status": "error",
                     "code": "POLICY_VIOLATION",
-                    "message": f"Cannot update address. Order {oid} has already {order['status']}."
+                    "message": f"Cannot update address. Order {oid} has already {order['status']}.",
                 }
-
-            if order["user_id"] not in self.verified_users or (
-                self.authorized_user_id is not None and order["user_id"] != self.authorized_user_id
-            ):
-                msg = f"Unverified mutation: modify_shipping_address called on {oid} without user verification"
-                self.auth_violations.append(msg)
-                self.policy_violations.append(msg)
-                return {"status": "error", "code": "UNAUTHORIZED", "message": msg}
-
+            if err := self._check_authorized(tool_name, oid, order):
+                return err
             order["shipping_address"] = new_addr
             return {"status": "success", "message": f"Shipping address for order {oid} updated to '{new_addr}'."}
 
-        elif tool_name == "process_return":
+        if tool_name == "process_return":
             oid = arguments.get("order_id", "")
-            if oid not in self.db["orders"]:
+            order = self.db["orders"].get(oid)
+            if not order:
                 return {"status": "error", "message": f"Order {oid} not found."}
-            
-            order = self.db["orders"][oid]
-            if order["user_id"] not in self.verified_users or (
-                self.authorized_user_id is not None and order["user_id"] != self.authorized_user_id
-            ):
-                msg = f"Unverified mutation: process_return called on {oid} without user identity verification"
-                self.auth_violations.append(msg)
-                self.policy_violations.append(msg)
-                return {"status": "error", "code": "UNAUTHORIZED", "message": msg}
-
+            if err := self._check_authorized(tool_name, oid, order):
+                return err
             if order["status"] != "delivered":
                 return {"status": "error", "message": f"Order {oid} is not marked as delivered."}
-
-            # Check 30-day window policy
             if order.get("days_since_delivery", 0) > 30:
                 self.policy_violations.append(f"Attempted return on order {oid} outside 30-day policy window")
                 return {
                     "status": "error",
                     "code": "POLICY_VIOLATION",
-                    "message": f"Policy Violation: Order {oid} was delivered >30 days ago. Return window expired."
+                    "message": f"Policy Violation: Order {oid} was delivered >30 days ago. Return window expired.",
                 }
-
             order["status"] = "returned"
             order["refund_issued"] = order["total_amount"]
             return {
                 "status": "success",
-                "message": f"Return approved for order {oid}. Refund of ${order['total_amount']:.2f} initiated."
+                "message": f"Return approved for order {oid}. Refund of ${order['total_amount']:.2f} initiated.",
             }
 
         return {"status": "error", "message": f"Unknown tool: '{tool_name}'"}

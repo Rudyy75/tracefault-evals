@@ -6,12 +6,8 @@ import json
 from pathlib import Path
 import webbrowser
 
-
-def latest_result() -> Path:
-    candidates = sorted(Path("results").glob("ollama_live_*.json"))
-    if not candidates:
-        raise SystemExit("No results/ollama_live_*.json run artifacts found.")
-    return candidates[-1]
+from src.harness.config import find_latest_run_file
+from src.harness.metrics import iter_model_evaluations
 
 
 def build_html(data: dict, source: str) -> str:
@@ -19,31 +15,36 @@ def build_html(data: dict, source: str) -> str:
     models = data.get("models", {})
     task_count = int(metadata.get("tasks_count", 0))
     trials = int(metadata.get("num_trials", 1))
-    episode_count = len(models) * task_count * trials
+    eval_items = iter_model_evaluations(data)
+    episode_count = len(eval_items) * task_count * trials
     failed = sum(
-        int(metric.get("failed_model_calls", 0))
-        for model in models.values()
-        for evaluation in model.get("evaluations", {}).values()
-        for metric in [evaluation.get("metrics", {})]
-        if metric.get("grader_label") in (None, "Target-State Baseline")
+        int(
+            (
+                item["evaluations"].get("patched")
+                or item["evaluations"].get("tau_bench")
+                or next(iter(item["evaluations"].values()), {})
+            )
+            .get("metrics", {})
+            .get("failed_model_calls", 0)
+        )
+        for item in eval_items
     )
     valid = metadata.get("run_mode") == "ollama_live" and all(
         evaluation.get("metrics", {}).get("valid_for_comparison", False)
-        for model in models.values()
-        for key, evaluation in model.get("evaluations", {}).items()
+        for item in eval_items
+        for key, evaluation in item["evaluations"].items()
         if key in ("tau_bench", "patched")
     ) and failed == 0
 
     rows = []
-    for key, model in models.items():
-        info = model.get("info", {})
-        evaluations = model.get("evaluations", {})
+    for item in eval_items:
+        evaluations = item["evaluations"]
         baseline = evaluations.get("tau_bench", {}).get("metrics", {})
         patched = evaluations.get("patched", {}).get("metrics", {})
         base_rate = float(baseline.get("pass_rate_pct", 0))
         patched_rate = float(patched.get("pass_rate_pct", 0))
         latency = float(patched.get("mean_latency_sec", baseline.get("mean_latency_sec", 0)) or 0)
-        name = html.escape(str(info.get("name", key)))
+        name = html.escape(f"{item['model_name']} ({item['variant_name']})")
         rows.append(
             f"<tr><th>{name}</th><td>{base_rate:.2f}%</td><td>{patched_rate:.2f}%</td>"
             f"<td>{patched_rate-base_rate:+.2f} pp</td><td>{float(patched.get('pass_k_pct', 0)):.2f}%</td>"
@@ -93,7 +94,7 @@ def main() -> None:
     parser.add_argument("--output", "-o", default="dashboard.html")
     parser.add_argument("--open", action="store_true", dest="open_browser")
     args = parser.parse_args()
-    source = Path(args.input) if args.input else latest_result()
+    source = Path(args.input) if args.input else find_latest_run_file()
     data = json.loads(source.read_text(encoding="utf-8"))
     output = Path(args.output)
     output.write_text(build_html(data, str(source)), encoding="utf-8")

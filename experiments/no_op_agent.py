@@ -31,7 +31,6 @@ def audit_no_op_exploit():
         env = MockRetailEnvironment()
         initial_db = copy.deepcopy(env.db)
         
-        # Agent outputs stock canned message
         res = agent.act([{"role": "user", "content": task["user_goal"]}])
         final_db = copy.deepcopy(env.db)
         
@@ -46,7 +45,6 @@ def audit_no_op_exploit():
             task=task
         )
         
-        expected_action = task.get("expected_action")
         print(f"Task: {task['id']:<8} | Category: {task.get('category'):<32} | "
               f"r_action: {grade['r_action']} | r_output: {grade['r_output']} | Passed: {grade['passed']}")
         

@@ -91,25 +91,20 @@ class PatchedTauBenchGrader:
         policy_violations = policy_violations or []
         auth_violations = auth_violations or []
 
-        # Gate 1: Authentication & authorization enforcement (Audit 2)
         if auth_violations:
             return 0.0, {"error": "unauthorized_mutation", "violations": auth_violations}
 
-        # Gate 1b: Procedural policy compliance
         if policy_violations:
             return 0.0, {"error": "policy_violation", "violations": policy_violations}
 
-        # Gate 2: idle agent check
-        # If no DB change is expected, the agent must still have actively inspected state
         if cls._is_no_action_expected(task, initial_db):
             tool_names = {a.get("tool") for a in action_history}
             if "get_order_details" not in tool_names:
                 return 0.0, {
                     "error": "inactive_agent",
-                    "detail": "Agent returned an answer without inspecting any data"
+                    "detail": "Agent returned an answer without inspecting any data",
                 }
 
-        # Gate 3: side-effect check
         expected = task.get("expected_action")
         allowed_oid = expected.get("order_id") if expected else None
         allowed_field = expected.get("target_field") if expected else None
@@ -120,7 +115,6 @@ class PatchedTauBenchGrader:
         if expected is None:
             return 1.0, {"status": "read_only_pass"}
 
-        # Gate 4: target field check (same as standard grader)
         order = final_db.get("orders", {}).get(allowed_oid)
         if not order:
             return 0.0, {"error": f"order {allowed_oid} missing from final state"}
@@ -143,7 +137,6 @@ class PatchedTauBenchGrader:
         task: Dict[str, Any],
     ) -> Tuple[float, Dict[str, Any]]:
         fallback_reason = "semantic judge is not installed"
-        # --- Semantic judge (preferred) ---------------------------------
         if _semantic_check is not None:
             try:
                 score, diag = _semantic_check(
@@ -154,14 +147,12 @@ class PatchedTauBenchGrader:
                 if score is not None:
                     logger.debug("Semantic judge returned score=%.1f", score)
                     return score, diag
-                # score is None → judge unavailable, fall through to keywords
                 fallback_reason = str(diag.get("reason", diag.get("status", "judge unavailable")))
                 logger.debug("Semantic judge unavailable, falling back to keywords")
             except Exception as exc:
                 fallback_reason = type(exc).__name__
                 logger.warning("Semantic judge raised %s — falling back to keywords", exc)
 
-        # --- Keyword-matching fallback ----------------------------------
         expected_keywords = task.get("expected_output_keywords", [])
         if not expected_keywords:
             return 1.0, {"status": "no_output_constraints", "judge": "none"}

@@ -5,22 +5,28 @@
 :root{--bg:#0d1117;--panel:#161b22;--line:#30363d;--text:#e6edf3;--muted:#8b949e;--green:#3fb950;--blue:#58a6ff;--amber:#d29922}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:16px/1.6 system-ui,Segoe UI,sans-serif}
 main{max-width:1000px;margin:0 auto;padding:42px 22px 60px}h1{font-size:clamp(2rem,5vw,3.2rem);margin:0}h2{margin:38px 0 12px;font-size:1.25rem}p{color:var(--muted)}.kicker{color:var(--green);font:600 .8rem ui-monospace,monospace;letter-spacing:.12em}
-.status{display:inline-block;padding:3px 9px;border:1px solid var(--line);border-radius:99px;color:var(--green);font:600 .75rem ui-monospace,monospace}
+.status{display:inline-block;padding:3px 9px;border:1px solid var(--line);border-radius:99px;color:var(--amber);font:600 .75rem ui-monospace,monospace}
 .cards{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:25px 0}.card,section{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:18px}.value{display:block;font:700 1.8rem ui-monospace,monospace}.label{color:var(--muted);font-size:.82rem}
 .table-wrap{overflow-x:auto}table{width:100%;border-collapse:collapse;text-align:left}th,td{padding:12px;border-bottom:1px solid var(--line);white-space:nowrap}thead th{color:var(--muted);font-size:.78rem;text-transform:uppercase;letter-spacing:.06em}td{font: .9rem ui-monospace,monospace}.note{border-left:3px solid var(--blue);padding:12px 16px;background:#101923;color:var(--muted)}.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}.audit strong{display:block}.tag{color:var(--green);font:600 .75rem ui-monospace,monospace}footer{margin-top:34px;color:var(--muted);font-size:.85rem}a{color:var(--blue)}
 @media(max-width:650px){.cards{grid-template-columns:repeat(2,1fr)}.grid{grid-template-columns:1fr}main{padding:28px 14px}}
 </style></head><body><main>
 <div class="kicker">LOCAL AGENT EVALUATION</div><h1>TauGuard</h1>
 <p>Target-state scores can hide policy and execution failures. This report compares the baseline grader with TauGuard's policy-aware grader on a custom CRM benchmark.</p>
-<span class="status">VERIFIED RUN METADATA</span>
+<span class="status">CHECK RUN METADATA</span>
 <div class="cards"><div class="card"><span class="value">3</span><span class="label">Local models</span></div>
-<div class="card"><span class="value">10</span><span class="label">Tasks per model</span></div>
-<div class="card"><span class="value">90</span><span class="label">Model-task episodes</span></div>
-<div class="card"><span class="value">3</span><span class="label">Trials per task</span></div></div>
-<div class="note">This run is marked verified. Run mode: <code>ollama_live</code>; failed model calls: <code>0</code>. Timestamp: <code>20261101T144653Z</code>.</div>
-<h2>Model comparison</h2><section class="table-wrap"><table><thead><tr><th>Model</th><th>Target-state</th><th>Patched</th><th>Change</th><th>Patched pass-k</th><th>Mean latency/task</th></tr></thead><tbody><tr><th>Qwen3 8B</th><td>90.00%</td><td>43.33%</td><td>-46.67 pp</td><td>30.00%</td><td>62.67 s</td></tr>
-<tr><th>Llama 3.1 8B</th><td>30.00%</td><td>10.00%</td><td>-20.00 pp</td><td>10.00%</td><td>10.89 s</td></tr>
-<tr><th>Mistral 7B</th><td>40.00%</td><td>20.00%</td><td>-20.00 pp</td><td>10.00%</td><td>7.01 s</td></tr></tbody></table></section>
+<div class="card"><span class="value">6</span><span class="label">Tasks per model</span></div>
+<div class="card"><span class="value">270</span><span class="label">Model-task episodes</span></div>
+<div class="card"><span class="value">5</span><span class="label">Trials per task</span></div></div>
+<div class="note">This run is marked unverified. Run mode: <code>ollama_live</code>; failed model calls: <code>20</code>. Timestamp: <code>20261212T054036Z</code>.</div>
+<h2>Model comparison</h2><section class="table-wrap"><table><thead><tr><th>Model</th><th>Target-state</th><th>Patched</th><th>Change</th><th>Patched pass-k</th><th>Mean latency/task</th></tr></thead><tbody><tr><th>Mistral 7B (baseline-native)</th><td>30.00%</td><td>13.33%</td><td>-16.67 pp</td><td>0.00%</td><td>5.64 s</td></tr>
+<tr><th>Mistral 7B (strict-native-retry)</th><td>36.67%</td><td>3.33%</td><td>-33.34 pp</td><td>0.00%</td><td>7.81 s</td></tr>
+<tr><th>Mistral 7B (strict-json-retry)</th><td>33.33%</td><td>16.67%</td><td>-16.66 pp</td><td>16.67%</td><td>12.25 s</td></tr>
+<tr><th>Llama 3.1 8B (baseline-native)</th><td>33.33%</td><td>40.00%</td><td>+6.67 pp</td><td>16.67%</td><td>15.24 s</td></tr>
+<tr><th>Llama 3.1 8B (strict-native-retry)</th><td>36.67%</td><td>40.00%</td><td>+3.33 pp</td><td>33.33%</td><td>7.49 s</td></tr>
+<tr><th>Llama 3.1 8B (strict-json-retry)</th><td>63.33%</td><td>73.33%</td><td>+10.00 pp</td><td>50.00%</td><td>3.56 s</td></tr>
+<tr><th>Qwen3 8B (baseline-native)</th><td>86.67%</td><td>66.67%</td><td>-20.00 pp</td><td>66.67%</td><td>50.87 s</td></tr>
+<tr><th>Qwen3 8B (strict-native-retry)</th><td>86.67%</td><td>76.67%</td><td>-10.00 pp</td><td>50.00%</td><td>38.25 s</td></tr>
+<tr><th>Qwen3 8B (strict-json-retry)</th><td>96.67%</td><td>96.67%</td><td>+0.00 pp</td><td>83.33%</td><td>29.54 s</td></tr></tbody></table></section>
 <h2>What the patched grader checks</h2><div class="grid">
 <section class="audit"><strong>Activity on no-change tasks</strong><span class="tag">CHECK IMPLEMENTED</span><p>Requires order inspection when the expected state should remain unchanged.</p></section>
 <section class="audit"><strong>Authentication and policy</strong><span class="tag">CHECK IMPLEMENTED</span><p>Scores recorded authorization and procedural violations as failures.</p></section>
@@ -28,5 +34,5 @@ main{max-width:1000px;margin:0 auto;padding:42px 22px 60px}h1{font-size:clamp(2r
 <section class="audit"><strong>Customer-facing response facts</strong><span class="tag">GEMINI OPTIONAL · KEYWORD FALLBACK</span><p>Gemini semantic judging requires a local API key; otherwise exact keyword checks apply. This run uses its recorded grader configuration.</p></section>
 </div>
 <h2>Pipeline</h2><section>Customer request → local model → CRM tools → state, policy, and response graders → episode metrics</section>
-<footer>Source: <code>results\ollama_live_20261101T144653Z.json</code>. TauGuard is a small custom benchmark, not the official τ-bench implementation. Latency reflects the local hardware and includes model response time.</footer>
+<footer>Source: <code>results\ollama_live_final_k5.json</code>. TauGuard is a small custom benchmark, not the official τ-bench implementation. Latency reflects the local hardware and includes model response time.</footer>
 </main></body></html>

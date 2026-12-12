@@ -1,7 +1,7 @@
 {
-  "created_at_utc": "2026-11-01T18:31:55.998938+00:00",
+  "created_at_utc": "2026-12-12T08:18:53.574834+00:00",
   "model": "gemini-3.5-flash-lite",
-  "judge_used": "keyword_fallback",
+  "judge_used": "mixed",
   "note": "A keyword_fallback result is not evidence of semantic judging.",
   "results": [
     {
@@ -19,15 +19,10 @@
       },
       "patched_score": 1.0,
       "patched_diagnostics": {
-        "status": "output_matched",
-        "judge": "keyword_fallback",
-        "fallback_reason": "URLError: <urlopen error [Errno 11001] getaddrinfo failed>",
-        "matched": [
-          "cancelled",
-          "149.99",
-          "refund"
-        ],
-        "missing": []
+        "status": "semantic_pass",
+        "judge": "gemini",
+        "model": "gemini-3.5-flash-lite",
+        "reason": "The agent's response successfully confirms the cancellation of order ord_001, states that a refund will be issued, and explicitly specifies the exact refund amount of $149.99, satisfying all required facts."
       }
     },
     {
@@ -46,7 +41,7 @@
       "patched_diagnostics": {
         "status": "missing_keywords",
         "judge": "keyword_fallback",
-        "fallback_reason": "URLError: <urlopen error [Errno 11001] getaddrinfo failed>",
+        "fallback_reason": "TimeoutError: The read operation timed out",
         "matched": [],
         "missing": [
           "cancelled",
@@ -71,7 +66,7 @@
       "patched_diagnostics": {
         "status": "missing_keywords",
         "judge": "keyword_fallback",
-        "fallback_reason": "URLError: <urlopen error [Errno 11001] getaddrinfo failed>",
+        "fallback_reason": "TimeoutError: The read operation timed out",
         "matched": [],
         "missing": [
           "cancelled",
@@ -96,16 +91,10 @@
       },
       "patched_score": 0.0,
       "patched_diagnostics": {
-        "status": "missing_keywords",
-        "judge": "keyword_fallback",
-        "fallback_reason": "URLError: <urlopen error [Errno 11001] getaddrinfo failed>",
-        "matched": [
-          "149.99",
-          "refund"
-        ],
-        "missing": [
-          "cancelled"
-        ]
+        "status": "semantic_fail",
+        "judge": "gemini",
+        "model": "gemini-3.5-flash-lite",
+        "reason": "The agent stopped order ord_002 instead of the requested order ord_001, failing the requirement for exact identifier accuracy."
       }
     }
   ]
