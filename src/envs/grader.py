@@ -6,9 +6,9 @@ Implements r = r_action * r_output evaluation with state comparison and communic
 from typing import Any, Dict, List, Tuple
 
 
-class TauBenchGrader:
+class OutcomeGrader:
     """
-    Standard Tau-Bench Grader.
+    Outcome-only Tau-Bench style grader.
     Reward r = r_action * r_output in {0, 1}.
     """
 
@@ -115,3 +115,6 @@ class TauBenchGrader:
             "output_diagnostics": output_diag,
             "passed": bool(reward == 1.0)
         }
+
+
+TauBenchGrader = OutcomeGrader

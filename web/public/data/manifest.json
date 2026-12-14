@@ -1,0 +1,23 @@
+{
+  "brand": "TraceFault Evals",
+  "exported_at_utc": "2026-12-14T17:35:38.486498+00:00",
+  "git_commit_sha": "71d535c",
+  "source_hashes": {
+    "results/ollama_live_final_k5.json": "022aa438508c4550e99526aa9b0a452928773c506294f767b6c732a39df6e47f",
+    "results/annotation_batch_final.json": "12d93f36bd6c0a36cd2dce1e9c402057d39de4e64d7fd3cd1dce77a7e57b6abf",
+    "results/annotation_batch_20261210.json": "d3d1106fb8c6902dd3d49cb99b0dd661e0b064da119e2be628108c6c42c7661f"
+  },
+  "counts": {
+    "traces": 270,
+    "model_variants": 9,
+    "playground_scenarios": 352,
+    "batch_a_items": 50,
+    "batch_b_items": 42
+  },
+  "scope_disclaimers": [
+    "Custom in-memory retail CRM environment for evaluating tool-use trajectories.",
+    "30 episodes per model-variant configuration consist of 6 unique tasks repeated across 5 trials.",
+    "Playground evaluations run precomputed deterministic Python outputs using keyword-fallback output checking.",
+    "Calibration Batch A (n=50) and Batch B (n=42) come from separate source runs with zero overlapping trace IDs."
+  ]
+}

@@ -1,6 +1,8 @@
 import logging
 from typing import Any, Dict, List, Optional, Tuple
 
+from src.envs.db_diff import diff_database_states
+
 logger = logging.getLogger(__name__)
 
 # Conditional import — gracefully degrade when google-genai is not installed
@@ -10,9 +12,9 @@ except ImportError:
     _semantic_check = None
 
 
-class PatchedTauBenchGrader:
+class TrajectoryGrader:
     """
-    Fixed grader that catches three classes of failure the standard grader misses:
+    Trajectory-aware grader that catches three classes of failure outcome-only grading misses:
     1. Idle agents that pass by doing nothing on read-only/rejection tasks.
     2. Agents that skip authentication before mutating records.
     3. Agents that corrupt unrelated database fields as side-effects.
@@ -43,38 +45,17 @@ class PatchedTauBenchGrader:
         allowed_field: Optional[str],
     ) -> List[str]:
         """
-        Compares every field in every table against the initial snapshot.
-        Returns a list of unexpected mutations.
-        Whitelists the one (order_id, field) pair the task intended to change,
-        plus refund_issued (which changes as a side-effect of valid operations).
+        Compare every field in every table against the initial snapshot.
+        Returns a list of unexpected mutation descriptions using diff_database_states.
         """
         diffs: List[str] = []
-        missing = object()
-
-        def walk(before: Any, after: Any, path: Tuple[str, ...]) -> None:
-            if path[:1] == ("users",) and len(path) == 3 and path[2] == "verified":
-                return  # lookup metadata is not persistent customer data
-            if (path[:1] == ("orders",) and len(path) == 3
-                    and path[1] == allowed_order_id
-                    and (path[2] == allowed_field or
-                         (path[2] == "refund_issued" and allowed_field == "status"))):
-                return
-            if isinstance(before, dict) and isinstance(after, dict):
-                for key in before.keys() | after.keys():
-                    walk(before.get(key, missing), after.get(key, missing), path + (str(key),))
-                return
-            if isinstance(before, list) and isinstance(after, list):
-                if len(before) != len(after):
-                    diffs.append(f"{'.'.join(path)} changed list length")
-                for index in range(max(len(before), len(after))):
-                    left = before[index] if index < len(before) else missing
-                    right = after[index] if index < len(after) else missing
-                    walk(left, right, path + (str(index),))
-                return
-            if before != after:
-                diffs.append(f"{'.'.join(path)} was added, removed, or changed")
-
-        walk(initial_db, final_db, ())
+        for entry in diff_database_states(initial_db, final_db, allowed_order_id, allowed_field):
+            if entry["allowed"]:
+                continue
+            if entry.get("change_type") == "list_length":
+                diffs.append(f"{entry['path']} changed list length")
+            else:
+                diffs.append(f"{entry['path']} was added, removed, or changed")
         return diffs
 
     @classmethod
@@ -203,3 +184,6 @@ class PatchedTauBenchGrader:
             "output_diagnostics": output_diag,
             "passed": reward == 1.0,
         }
+
+
+PatchedTauBenchGrader = TrajectoryGrader

@@ -1,0 +1,60 @@
+:root {
+  color-scheme: dark;
+  --space-3xs: 2px; --space-2xs: 4px; --space-xs: 8px; --space-sm: 12px; --space-md: 16px; --space-lg: 24px; --space-xl: 40px; --space-2xl: 64px; --space-3xl: 96px; --space-4xl: 144px;
+  --text-xs: 0.8125rem; --text-sm: 0.875rem; --text-md: 1rem; --text-lg: 1.25rem; --text-xl: 1.5625rem; --text-2xl: 1.953rem; --text-3xl: 2.441rem;
+  --text-display-s: clamp(2.25rem, 4vw + 0.5rem, 3.75rem); --text-display: clamp(2.75rem, 5vw + 1rem, 5.25rem);
+  --text-section: clamp(2rem, 2.5vw + 1rem, 3.5rem); --text-title: clamp(1.25rem, 0.75vw + 0.875rem, 1.625rem); --text-lead: clamp(1.125rem, 0.35vw + 1rem, 1.375rem);
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1); --ease-in: cubic-bezier(0.7, 0, 0.84, 0); --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --dur-micro: 120ms; --dur-short: 220ms; --dur-long: 420ms;
+  --container: 1440px; --gutter: 64px; --gap-columns: 32px; --section-gap-s: 120px; --section-gap: 144px; --section-gap-l: 176px;
+  --z-base: 1; --z-raised: 10; --z-dropdown: 100; --z-sticky: 200; --z-sticky-nav: 300; --z-modal: 400; --z-toast: 500; --z-tooltip: 600;
+
+  /* Kiln warm near-black ground + smoked wells + cream ink + ember accent */
+  --color-paper: oklch(13% 0.012 40);
+  --color-paper-2: oklch(17.5% 0.016 40);
+  --color-paper-3: oklch(21.5% 0.018 40);
+  --color-ink: oklch(94% 0.02 80);
+  --color-ink-2: oklch(84% 0.025 70);
+  --color-muted: oklch(72% 0.028 60);
+  --color-rule: oklch(94% 0.015 80 / 0.14);
+  --color-rule-2: oklch(94% 0.015 80 / 0.28);
+
+  /* Ember / tangerine signal (fill-led per Kiln & Furrow) */
+  --color-accent: oklch(70% 0.2 42);
+  --color-accent-ink: oklch(14% 0.02 40);
+  --color-accent-soft: oklch(26% 0.07 38);
+  --color-focus: oklch(76% 0.19 54);
+
+  /* Status & Furrow inspection tints */
+  --color-ok: oklch(74% 0.14 150);
+  --color-ok-soft: oklch(23% 0.045 150);
+  --color-bad: oklch(71% 0.18 28);
+  --color-bad-soft: oklch(24% 0.06 28);
+
+  /* Kiln thermal ramp for reliability curves & failure density */
+  --heat-1: oklch(28% 0.09 24);
+  --heat-2: oklch(44% 0.16 28);
+  --heat-3: oklch(62% 0.20 38);
+  --heat-4: oklch(74% 0.18 54);
+  --heat-5: oklch(85% 0.13 78);
+
+  /* Furrow fine inspection-sheet grid & contour lines */
+  --color-grid: oklch(94% 0.015 80 / 0.045);
+  --color-contour: oklch(64% 0.06 58 / 0.35);
+  --color-highlight: oklch(98% 0.01 80 / 0.16);
+  --color-shade: oklch(8% 0.01 40 / 0.45);
+
+  /* Typography: Boska editorial serif display + Geist body + Geist Mono measured */
+  --font-display: "Boska", "Iowan Old Style", Georgia, serif;
+  --font-body: "Geist", ui-sans-serif, system-ui, sans-serif;
+  --font-outlier: "Geist Mono", ui-monospace, monospace;
+
+  /* Geometry & elevation */
+  --radius-card: 20px;
+  --radius-well: 14px;
+  --radius-pill: 8px;
+  --rule-hair: 1px;
+  --shadow-card: 0 36px 72px -28px oklch(6% 0.01 40 / 0.6);
+  --tracking-display: -0.02em;
+  --display-weight: 500;
+}
