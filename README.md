@@ -224,17 +224,76 @@ Running `python generate_report.py --input results/ollama_live_20261101T144653Z.
 
 ## Project structure
 
-- [harness.py](harness.py): CLI runner for `models × harnesses` sweeps, `k≥5` trials, Langfuse telemetry, and summary tables.
-- [annotate.py](annotate.py): failed-trace export/queueing, interactive hand-labeling, and Cohen's kappa agreement evaluation.
-- [generate_report.py](generate_report.py): one-command `model × harness × metric` and failure taxonomy table/Markdown reporter.
-- [generate_dashboard.py](generate_dashboard.py) / [generate_demo.py](generate_demo.py): HTML (`dashboard.html`) and terminal SVG (`docs/demo.svg`) generators.
-- [docker-compose.langfuse.yml](docker-compose.langfuse.yml): minimal self-hosted Langfuse + Postgres stack.
-- `configs/`: [models.yaml](configs/models.yaml) (Ollama tags) and [harnesses.yaml](configs/harnesses.yaml) (prompt/tool/retry presets).
-- `src/agents/`: [tool_agent.py](src/agents/tool_agent.py) (native + `json_text` tool calling, generation telemetry), [mock_user.py](src/agents/mock_user.py).
-- `src/envs/`: [mock_retail.py](src/envs/mock_retail.py), [task_generator.py](src/envs/task_generator.py), [db_diff.py](src/envs/db_diff.py), [grader.py](src/envs/grader.py) (`OutcomeGrader`), [patched_grader.py](src/envs/patched_grader.py) (`TrajectoryGrader`), [playground.py](src/envs/playground.py), [semantic_judge.py](src/envs/semantic_judge.py), [rubric_judge.py](src/envs/rubric_judge.py).
-- `src/harness/`: [config.py](src/harness/config.py), [runner.py](src/harness/runner.py), [telemetry.py](src/harness/telemetry.py), [taxonomy.py](src/harness/taxonomy.py), [metrics.py](src/harness/metrics.py).
-- `scripts/`: [export_web_data.py](scripts/export_web_data.py) and [validate_web_data.py](scripts/validate_web_data.py).
-- `web/`: static React + Vite + TypeScript web application (`Overview`, `Playground`, `Traces`, `Harness Lab`, `Calibration`) deployed via [deploy-pages.yml](.github/workflows/deploy-pages.yml).
-- `experiments/`: [demo.py](experiments/demo.py), [no_op_agent.py](experiments/no_op_agent.py), [policy_bypass.py](experiments/policy_bypass.py), [side_effect_test.py](experiments/side_effect_test.py), [paraphrase_test.py](experiments/paraphrase_test.py), [run_all_audits.py](experiments/run_all_audits.py).
-- `tests/`: [test_graders.py](tests/test_graders.py), [test_harness_features.py](tests/test_harness_features.py), [test_playground.py](tests/test_playground.py), and [test_web_export.py](tests/test_web_export.py).
-- `results/`: saved JSON run artifacts and judge outputs.
+```text
+tracefault-evals/
+├── .github/
+│   └── workflows/
+│       └── deploy-pages.yml          # CI checks + static web build deployed to GitHub Pages
+├── configs/
+│   ├── harnesses.yaml                # Prompt style, tool-calling format, and retry presets
+│   └── models.yaml                   # Local Ollama model configs (Qwen3 8B, Llama 3.1 8B, Mistral 7B)
+├── docs/
+│   ├── demo.svg                      # Recorded terminal summary graphic
+│   ├── implementation_plan.md        # Static productization architecture plan
+│   ├── interview_defense_guide.md    # Technical scope and defense notes
+│   └── phase_1_guide.md              # Initial architecture and audit design notes
+├── experiments/
+│   ├── demo.py                       # Model-free comparison of OutcomeGrader vs. TrajectoryGrader
+│   ├── no_op_agent.py                # Audit 1: zero-action exploit on read-only/rejection tasks
+│   ├── policy_bypass.py              # Audit 2: unverified mutation vs. compliant verification
+│   ├── side_effect_test.py           # Audit 3: target match with unrelated DB corruption
+│   ├── paraphrase_test.py            # Audit 4: literal keyword penalty vs. Gemini semantic judge
+│   └── run_all_audits.py             # Sequential runner for all four audit scripts
+├── results/
+│   ├── ollama_live_final_k5.json     # 270 live episodes (3 models × 3 variants × 6 tasks × 5 trials)
+│   ├── ollama_live_20261101T144653Z.json  # Prior 10-task, k=3 baseline run
+│   ├── annotation_batch_final.json   # Batch A human labels (n=50 from final k=5 run)
+│   ├── annotation_batch_20261210.json # Batch B human labels (n=42 evaluated of 50 queued)
+│   ├── semantic_judge_result.json    # Committed paraphrase check output
+│   └── benchmark_summary.md          # Generated Markdown summary table
+├── scripts/
+│   ├── export_web_data.py            # Exports results, calibration batches, and Playground scenarios
+│   └── validate_web_data.py          # Validates counts, kappa parity, size budgets, and secret scan
+├── src/
+│   ├── agents/
+│   │   ├── mock_user.py              # Deterministic rule-based customer simulator
+│   │   └── tool_agent.py             # OpenAI-compatible Ollama tool agent (native + json_text)
+│   ├── envs/
+│   │   ├── db_diff.py                # Structured recursive DB diff separating observed vs. allowed
+│   │   ├── grader.py                 # OutcomeGrader (alias: TauBenchGrader)
+│   │   ├── mock_retail.py            # In-memory retail CRM environment, tools, and 6 tasks
+│   │   ├── patched_grader.py         # TrajectoryGrader (alias: PatchedTauBenchGrader)
+│   │   ├── playground.py             # Deterministic evaluator for all 352 Playground scenarios
+│   │   ├── rubric_judge.py           # Action-justification & refusal LLM-as-judge
+│   │   ├── semantic_judge.py         # Optional Gemini semantic output checker
+│   │   └── task_generator.py         # Seeded 10/30-task CRM suite generator
+│   └── harness/
+│       ├── config.py                 # YAML loading and harness variant resolution
+│       ├── metrics.py                # pass^k, Wilson 95% CIs, cost, and Cohen's kappa
+│       ├── runner.py                 # Execution loop with retries, grading, and telemetry
+│       ├── taxonomy.py               # Non-overlapping failure taxonomy classifier
+│       └── telemetry.py              # Langfuse v5 tracing, score publishing, and queues
+├── tests/
+│   ├── test_graders.py               # Unit tests for all four grader audit vulnerabilities
+│   ├── test_harness_features.py      # Harness variants, retries, telemetry, CI, and kappa tests
+│   ├── test_playground.py            # Preset and 352-scenario Playground determinism tests
+│   └── test_web_export.py            # End-to-end static web data export and validation test
+├── web/                              # Static React + Vite + TypeScript web application
+│   ├── public/data/                  # Precomputed summary, index, calibration, playground, 270 traces
+│   ├── src/
+│   │   ├── components/               # EvaluationCard, TraceTimeline, DatabaseDiff, ScoreInspector, charts
+│   │   ├── lib/                      # Typed BASE_URL data loader and domain types
+│   │   ├── pages/                    # Overview, Playground, Traces, HarnessLab, Calibration
+│   │   └── styles/                   # tokens.css, base.css, app.css, workbench.css
+│   ├── index.html
+│   ├── package.json
+│   └── vite.config.ts                # Configured with base: "/tracefault-evals/"
+├── harness.py                        # Main CLI runner for models × harnesses sweeps
+├── annotate.py                       # Failed-trace export, hand-labeling, and kappa evaluation CLI
+├── generate_report.py                # Terminal/Markdown comparison & failure taxonomy reporter
+├── generate_dashboard.py             # Standalone HTML dashboard generator (dashboard.html)
+├── generate_demo.py                  # Terminal SVG summary generator (docs/demo.svg)
+├── docker-compose.langfuse.yml       # Local self-hosted Langfuse + Postgres stack
+├── GRADER_AUDIT.md                   # Detailed report of the four baseline grader exploits
+└── requirements.txt                  # Python dependencies
+```
