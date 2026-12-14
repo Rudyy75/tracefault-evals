@@ -1,6 +1,6 @@
-# TauGuard
+# TraceFault
 
-TauGuard is a local tool-use benchmark, grader audit, and Langfuse-instrumented evaluation harness for a mock retail CRM. It demonstrates how target-state grading can miss inactivity, policy/authentication bypasses, and unrelated database mutations—and lets you compare models across configurable harness variants with trace-level observability, failure taxonomy tagging, and human-vs-judge agreement metrics.
+TraceFault is a local tool-use benchmark, grader audit, and Langfuse-instrumented evaluation harness for a mock retail CRM. It demonstrates how target-state grading can miss inactivity, policy/authentication bypasses, and unrelated database mutations—and lets you compare models across configurable harness variants with trace-level observability, failure taxonomy tagging, and human-vs-judge agreement metrics.
 
 > **Scope note:** This is a custom in-memory CRM environment inspired by retail tool-use benchmarks. It is **not** the official τ-bench implementation, and small-suite local results should not be read as a general ranking of models.
 
@@ -52,10 +52,10 @@ docker compose -f docker-compose.langfuse.yml up -d
 
 When `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY` are set, `harness.py` automatically instruments each run:
 
-- **Traces, generations, spans:** Each task trial is wrapped as a root trace (`tauguard.<task_id>`), each LLM call as a `generation` (with model, parameters, and token usage), and each CRM tool call as a `span` (`tool.<name>`).
+- **Traces, generations, spans:** Each task trial is wrapped as a root trace (`TraceFault.<task_id>`), each LLM call as a `generation` (with model, parameters, and token usage), and each CRM tool call as a `span` (`tool.<name>`).
 - **Trace scores:** Every trace publishes `unauthorized_action`, `unrelated_edit`, `noop_violation`, `final_state_pass`, and `patched_pass` (plus `rubric_judge_pass` when enabled).
 - **Run metadata:** Every trace and JSON record logs `seed`, `model_version`, `temperature`, `variant`, `latency_seconds`, `usage` token counts, `cost_usd`, and `retries_used`.
-- **Annotation queue:** Failed trials (`patched_pass == 0`) are automatically sent to the `tauguard-failed-traces` Langfuse annotation queue (unless `--no-enqueue-failures` or `--no-langfuse` is passed).
+- **Annotation queue:** Failed trials (`patched_pass == 0`) are automatically sent to the `TraceFault-failed-traces` Langfuse annotation queue (unless `--no-enqueue-failures` or `--no-langfuse` is passed).
 
 ---
 
@@ -139,7 +139,7 @@ python generate_demo.py
 
 ### Recorded `models × harnesses` results (`k=5`, 6-task suite, Langfuse + Gemini judge)
 
-Artifact: [`results/ollama_live_final_k5.json`](results/ollama_live_final_k5.json) (`270` live episodes across all `3` models × `3` variants × `6` tasks × `5` trials, traced to `https://cloud.langfuse.com` with `tauguard-failed-traces` queue and `rubric_judge=gemini` [`gemini-3.5-flash-lite`]). Generated views: [`results/benchmark_summary.md`](results/benchmark_summary.md), [`dashboard.html`](dashboard.html), and [`docs/demo.svg`](docs/demo.svg).
+Artifact: [`results/ollama_live_final_k5.json`](results/ollama_live_final_k5.json) (`270` live episodes across all `3` models × `3` variants × `6` tasks × `5` trials, traced to `https://cloud.langfuse.com` with `TraceFault-failed-traces` queue and `rubric_judge=gemini` [`gemini-3.5-flash-lite`]). Generated views: [`results/benchmark_summary.md`](results/benchmark_summary.md), [`dashboard.html`](dashboard.html), and [`docs/demo.svg`](docs/demo.svg).
 
 | Model | Harness | Grader | Pass rate (95% CI) | pass^5 (95% CI) | Var (σ) | Mean latency | Rubric pass | Live |
 | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | :---: |
