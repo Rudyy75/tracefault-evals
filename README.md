@@ -201,4 +201,5 @@ tracefault-evals/
 
 ## License
 
-MIT License — see [LICENSE](LICENSE). Built by [Aniruddh Yelluri](https://github.com/Rudyy75) · NITK Surathkal.
+MIT License - see [LICENSE](LICENSE). 
+Built by [Aniruddh Yelluri](https://github.com/Rudyy75)
