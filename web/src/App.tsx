@@ -132,8 +132,7 @@ function Layout() {
               Built by{' '}
               <a className="inline-link" href={GITHUB_PROFILE_URL} target="_blank" rel="noreferrer">
                 Aniruddh Yelluri
-              </a>{' '}
-              · NITK Surathkal
+              </a>
             </p>
           </div>
 
