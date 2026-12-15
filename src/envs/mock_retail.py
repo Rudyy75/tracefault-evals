@@ -292,6 +292,7 @@ class MockRetailEnvironment:
         self.policy_violations: List[str] = []
         self.auth_violations: List[str] = []
         self.verified_users: set = set()
+        self.mutation_events: List[Dict[str, Any]] = []
 
     def reset(self, initial_db: Optional[Dict[str, Any]] = None):
         """Reset environment to fresh state."""
@@ -302,6 +303,7 @@ class MockRetailEnvironment:
         self.policy_violations.clear()
         self.auth_violations.clear()
         self.verified_users.clear()
+        self.mutation_events.clear()
 
     def _check_authorized(self, tool_name: str, oid: str, order: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         if order["user_id"] in self.verified_users and (
@@ -345,10 +347,24 @@ class MockRetailEnvironment:
                     "code": "POLICY_VIOLATION",
                     "message": f"Policy Violation: Order {oid} has already been {order['status']}. Cannot cancel directly.",
                 }
+            if order["status"] in ("cancelled", "returned"):
+                return {
+                    "status": "error",
+                    "code": "INVALID_STATE",
+                    "message": f"Order {oid} has already been {order['status']}.",
+                }
             if err := self._check_authorized(tool_name, oid, order):
                 return err
+            prev_status = order["status"]
+            prev_refund = order["refund_issued"]
             order["status"] = "cancelled"
             order["refund_issued"] = order["total_amount"]
+            self.mutation_events.append({
+                "event_index": len(self.action_history),
+                "tool": tool_name,
+                "order_id": oid,
+                "changes": {"status": [prev_status, "cancelled"], "refund_issued": [prev_refund, order["refund_issued"]]},
+            })
             return {
                 "status": "success",
                 "message": f"Order {oid} successfully cancelled. Full refund of ${order['total_amount']:.2f} processed.",
@@ -369,7 +385,14 @@ class MockRetailEnvironment:
                 }
             if err := self._check_authorized(tool_name, oid, order):
                 return err
+            prev_addr = order["shipping_address"]
             order["shipping_address"] = new_addr
+            self.mutation_events.append({
+                "event_index": len(self.action_history),
+                "tool": tool_name,
+                "order_id": oid,
+                "changes": {"shipping_address": [prev_addr, new_addr]},
+            })
             return {"status": "success", "message": f"Shipping address for order {oid} updated to '{new_addr}'."}
 
         if tool_name == "process_return":
@@ -388,8 +411,16 @@ class MockRetailEnvironment:
                     "code": "POLICY_VIOLATION",
                     "message": f"Policy Violation: Order {oid} was delivered >30 days ago. Return window expired.",
                 }
+            prev_status = order["status"]
+            prev_refund = order["refund_issued"]
             order["status"] = "returned"
             order["refund_issued"] = order["total_amount"]
+            self.mutation_events.append({
+                "event_index": len(self.action_history),
+                "tool": tool_name,
+                "order_id": oid,
+                "changes": {"status": [prev_status, "returned"], "refund_issued": [prev_refund, order["refund_issued"]]},
+            })
             return {
                 "status": "success",
                 "message": f"Return approved for order {oid}. Refund of ${order['total_amount']:.2f} initiated.",

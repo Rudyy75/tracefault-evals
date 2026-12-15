@@ -3,7 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import { DatabaseDiff } from '../components/DatabaseDiff';
 import { ScoreInspector } from '../components/ScoreInspector';
 import { formatFailureLabel, loadPlayground, scenarioKeyFromParams } from '../lib/data';
-import type { PlaygroundData, PlaygroundParams, ResponseStyle } from '../lib/types';
+import type { GraderSelfAuditRow, PlaygroundData, PlaygroundParams, ResponseStyle } from '../lib/types';
 
 const FALLBACK_PARAMS: PlaygroundParams = {
   task_id: 'task_00',
@@ -45,6 +45,29 @@ function paramsFromSearch(search: URLSearchParams, data: PlaygroundData | null):
     unrelated_edit: search.get('side') === '1',
     response_style: style,
   };
+}
+
+function auditStatusLabel(status: GraderSelfAuditRow['status']): string {
+  if (status === 'confirmed_and_fixed') return 'Confirmed and fixed';
+  if (status === 'correctly_handled') return 'Correctly handled';
+  if (status === 'confirmed_and_unresolved') return 'Confirmed and unresolved';
+  return 'Unsupported by historical data';
+}
+
+function auditStatusClass(status: GraderSelfAuditRow['status']): string {
+  if (status === 'confirmed_and_fixed' || status === 'correctly_handled') return 'chip chip--ok';
+  if (status === 'confirmed_and_unresolved') return 'chip chip--bad';
+  return 'chip chip--person';
+}
+
+function simulationModeBadge(mode?: string): { label: string; className: string } {
+  if (mode === 'deliberate_auth_bypass_audit') {
+    return { label: 'Deliberately injected authorization bypass', className: 'chip chip--bad' };
+  }
+  if (mode === 'simulated_compliant_execution') {
+    return { label: 'Simulated compliant execution', className: 'chip chip--ok' };
+  }
+  return { label: 'Simulated execution', className: 'chip chip--instrument' };
 }
 
 export function Playground() {
@@ -96,6 +119,7 @@ export function Playground() {
   const activeTask = data?.tasks.find((t) => t.id === params.task_id) ?? null;
   const activeKey = scenarioKeyFromParams(params);
   const scenario = data?.scenarios[activeKey] ?? null;
+  const simBadge = simulationModeBadge(scenario?.simulation_mode);
 
   return (
     <div className="container page-shell stack-xl">
@@ -103,14 +127,14 @@ export function Playground() {
         <div>
           <h1>Grader Playground</h1>
           <p className="lead">
-            Toggle agent steps on the retail CRM suite to compare OutcomeGrader and TrajectoryGrader
+            Toggle simulated agent steps on the retail CRM suite to compare OutcomeGrader and TrajectoryGrader
           </p>
         </div>
         <span
           className="chip chip--instrument"
           title="Precomputed deterministic Python evaluation using keyword-fallback output checking"
         >
-          Precomputed Python checks
+          Simulated Python checks (keyword fallback)
         </span>
       </div>
 
@@ -173,7 +197,7 @@ export function Playground() {
               )}
 
               <div className="stack-xs">
-                <span>Agent trajectory switches</span>
+                <span>Simulated trajectory switches</span>
 
                 <label className="toggle-label" htmlFor="pg-verify">
                   <input
@@ -203,7 +227,7 @@ export function Playground() {
                       checked={params.execute_action}
                       onChange={(e) => updateParams({ execute_action: e.target.checked })}
                     />
-                    <span>Execute target mutation</span>
+                    <span>Execute target mutation (bypasses CRM auth if unverified)</span>
                   </label>
                 )}
 
@@ -249,35 +273,31 @@ export function Playground() {
                 <button
                   type="button"
                   className="btn btn--compact btn--quiet"
+                  aria-expanded={auditOpen}
                   onClick={() => setAuditOpen((o) => !o)}
                 >
-                  {auditOpen ? 'Hide grader audit notes' : 'Known grader audit findings'}
+                  {auditOpen ? 'Hide grader self-audit' : 'Can the trajectory grader itself be fooled?'}
                 </button>
               </div>
-
-              {auditOpen && (
-                <div className="drawer-body stack-sm">
-                  <h3>Known grader audit findings</h3>
-                  <p className="ink-2">
-                    1. Target-ID gap: on no-op tasks, TrajectoryGrader checks that{' '}
-                    <span className="measured">get_order_details</span> ran without verifying its{' '}
-                    <span className="measured">order_id</span> matches the task target.
-                  </p>
-                  <p className="ink-2">
-                    2. Idempotency gap: <span className="measured">MockRetailEnvironment</span> lets{' '}
-                    <span className="measured">cancel_order</span> run twice on a processing order instead of rejecting an already-cancelled order.
-                  </p>
-                </div>
-              )}
             </div>
 
             {scenario ? (
               <div className="stack-lg">
+                <div className="banner">
+                  <div className="stack-xs">
+                    <span className={simBadge.className}>{simBadge.label}</span>
+                    {scenario.execution_summary && <p className="ink-2">{scenario.execution_summary}</p>}
+                  </div>
+                </div>
+
                 <ScoreInspector
                   outcomeResult={scenario.outcome_result}
                   trajectoryResult={scenario.trajectory_result}
                   traceScores={scenario.trace_scores}
                   failureCategory={scenario.failure_category}
+                  authorization={scenario.authorization}
+                  evaluationDimensions={scenario.evaluation_dimensions}
+                  isSimulated={true}
                 />
 
                 <div className="panel stack-md">
@@ -342,6 +362,49 @@ export function Playground() {
               </div>
             )}
           </div>
+
+          {auditOpen && data.self_audit && (
+            <div className="panel stack-md">
+              <div className="stack-xs">
+                <h3>Can the trajectory grader itself be fooled?</h3>
+                <p className="muted">
+                  Verified deterministic audit probes executed in Python against OutcomeGrader,
+                  TrajectoryGrader, and MockRetailEnvironment.
+                </p>
+              </div>
+              <div className="table-wrap">
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th>Audit scenario</th>
+                      <th>Outcome grader</th>
+                      <th>Trajectory grader / Environment</th>
+                      <th>Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {data.self_audit.map((row) => (
+                      <tr key={row.id}>
+                        <td>
+                          <div className="stack-xs">
+                            <strong>{row.scenario}</strong>
+                            <span className="muted">{row.question}</span>
+                          </div>
+                        </td>
+                        <td className="ink-2">{row.outcome_behavior}</td>
+                        <td className="ink-2">{row.trajectory_behavior}</td>
+                        <td>
+                          <span className={auditStatusClass(row.status)}>
+                            {auditStatusLabel(row.status)}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
         </>
       )}
     </div>

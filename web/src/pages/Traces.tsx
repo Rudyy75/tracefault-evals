@@ -1,28 +1,42 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { DatabaseDiff } from '../components/DatabaseDiff';
 import { ScoreInspector } from '../components/ScoreInspector';
 import { TraceTimeline } from '../components/TraceTimeline';
 import {
   DISAGREEMENT_LABELS,
   formatFailureLabel,
+  loadAblation,
   loadTraceDetail,
   loadTraceIndex,
 } from '../lib/data';
-import type { TraceDetail, TraceIndexItem } from '../lib/types';
+import type { AblationData, TraceDetail, TraceIndexItem } from '../lib/types';
 
 export function Traces() {
   const { traceId } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
+  const location = useLocation();
   const navigate = useNavigate();
 
   const [index, setIndex] = useState<TraceIndexItem[] | null>(null);
+  const [ablation, setAblation] = useState<AblationData | null>(null);
   const [detail, setDetail] = useState<TraceDetail | null>(null);
-  const [counterfactual, setCounterfactual] = useState<TraceDetail | null>(null);
-  const [showCounterfactual, setShowCounterfactual] = useState(false);
+  const [comparableTrace, setComparableTrace] = useState<TraceDetail | null>(null);
+  const [showComparable, setShowComparable] = useState(false);
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notFound, setNotFound] = useState(false);
+  const [lastSelectedId, setLastSelectedId] = useState<string | null>(() => {
+    try {
+      return window.sessionStorage.getItem('tracefault_last_trace');
+    } catch {
+      return null;
+    }
+  });
   const copyTimerRef = useRef<number | null>(null);
+
+  const ablationFilter = searchParams.get('ablation') || '';
+  const ablationLoading = Boolean(ablationFilter) && ablation === null && !error;
 
   useEffect(() => {
     let active = true;
@@ -39,11 +53,27 @@ export function Traces() {
   }, []);
 
   useEffect(() => {
+    if (!ablationFilter || ablation !== null) return;
+    let active = true;
+    loadAblation()
+      .then((ab) => {
+        if (active) setAblation(ab);
+      })
+      .catch((err) => {
+        if (active) setError(err instanceof Error ? err.message : 'Failed to load ablation cohorts');
+      });
+    return () => {
+      active = false;
+    };
+  }, [ablationFilter, ablation]);
+
+  useEffect(() => {
     let active = true;
     setError(null);
+    setNotFound(false);
     setDetail(null);
-    setCounterfactual(null);
-    setShowCounterfactual(false);
+    setComparableTrace(null);
+    setShowComparable(false);
     setCopied(false);
     if (!traceId) return () => { active = false; };
     loadTraceDetail(traceId)
@@ -51,7 +81,9 @@ export function Traces() {
         if (active) setDetail(d);
       })
       .catch((err) => {
-        if (active) setError(err instanceof Error ? err.message : 'Failed to load trace detail');
+        if (!active) return;
+        setNotFound(true);
+        setError(err instanceof Error ? err.message : 'Failed to load trace detail');
       });
     return () => {
       active = false;
@@ -64,17 +96,17 @@ export function Traces() {
     };
   }, []);
 
-  const handleCompareCounterfactual = () => {
+  const handleCompareExecution = () => {
     if (!detail?.counterfactual_id) return;
-    if (showCounterfactual) {
-      setShowCounterfactual(false);
+    if (showComparable) {
+      setShowComparable(false);
       return;
     }
-    setShowCounterfactual(true);
-    if (!counterfactual) {
+    setShowComparable(true);
+    if (!comparableTrace) {
       loadTraceDetail(detail.counterfactual_id)
-        .then(setCounterfactual)
-        .catch((err) => setError(err instanceof Error ? err.message : 'Failed to load counterfactual trace'));
+        .then(setComparableTrace)
+        .catch((err) => setError(err instanceof Error ? err.message : 'Failed to load comparable trace'));
     }
   };
 
@@ -99,6 +131,7 @@ export function Traces() {
   const judgeFilter = searchParams.get('judge') || 'all';
   const disagreementFilter = searchParams.get('disagreement') || 'all';
   const errorOnly = searchParams.get('errorOnly') === '1';
+  const authAttemptOnly = searchParams.get('authAttempt') === '1';
   const judgeDisagreedOnly = searchParams.get('judgeDisagreed') === '1';
   const searchQuery = searchParams.get('q') || '';
 
@@ -117,20 +150,50 @@ export function Traces() {
   };
 
   const quickCounts = useMemo(() => {
-    if (!index) return { outcomeFp: 0, outcomeFn: 0, judgeDisagreed: 0, errors: 0, unjudged: 0 };
+    if (!index) {
+      return {
+        disagree: 0,
+        outcomeFp: 0,
+        outcomeFn: 0,
+        authAttempt: 0,
+        judgeDisagreed: 0,
+        errors: 0,
+        unjudged: 0,
+      };
+    }
     return {
+      disagree: index.filter(
+        (r) => r.outcome_vs_trajectory === 'outcome_fp' || r.outcome_vs_trajectory === 'outcome_fn',
+      ).length,
       outcomeFp: index.filter((r) => r.outcome_vs_trajectory === 'outcome_fp').length,
       outcomeFn: index.filter((r) => r.outcome_vs_trajectory === 'outcome_fn').length,
+      authAttempt: index.filter((r) => r.auth && r.auth !== 'ok').length,
       judgeDisagreed: index.filter((r) => r.judge_disagreed_human).length,
       errors: index.filter((r) => r.has_error).length,
       unjudged: index.filter((r) => r.rubric_passed === null).length,
     };
   }, [index]);
 
+  const ablationSet = useMemo(() => {
+    if (!ablationFilter || !ablation?.episode_sets?.[ablationFilter]) return null;
+    return new Set(ablation.episode_sets[ablationFilter]);
+  }, [ablationFilter, ablation]);
+
+  useEffect(() => {
+    if (!traceId) return;
+    setLastSelectedId(traceId);
+    try {
+      window.sessionStorage.setItem('tracefault_last_trace', traceId);
+    } catch {
+      // Ignore storage failures
+    }
+  }, [traceId]);
+
   const filtered = useMemo(() => {
-    if (!index) return [];
+    if (!index || ablationLoading) return [];
     const q = searchQuery.trim().toLowerCase();
     return index.filter((row) => {
+      if (ablationSet && !ablationSet.has(row.id)) return false;
       if (modelFilter !== 'all' && row.model_key !== modelFilter) return false;
       if (variantFilter !== 'all' && row.variant_name !== variantFilter) return false;
       if (taskFilter !== 'all' && row.task_id !== taskFilter) return false;
@@ -142,17 +205,25 @@ export function Traces() {
       if (judgeFilter === 'pass' && row.rubric_passed !== true) return false;
       if (judgeFilter === 'fail' && row.rubric_passed !== false) return false;
       if (judgeFilter === 'none' && row.rubric_passed !== null) return false;
-      if (disagreementFilter !== 'all' && row.outcome_vs_trajectory !== disagreementFilter) return false;
+      if (disagreementFilter === 'disagree') {
+        if (row.outcome_vs_trajectory !== 'outcome_fp' && row.outcome_vs_trajectory !== 'outcome_fn') {
+          return false;
+        }
+      } else if (disagreementFilter !== 'all' && row.outcome_vs_trajectory !== disagreementFilter) {
+        return false;
+      }
       if (errorOnly && !row.has_error) return false;
+      if (authAttemptOnly && (!row.auth || row.auth === 'ok')) return false;
       if (judgeDisagreedOnly && !row.judge_disagreed_human) return false;
       if (q) {
-        const hay = `${row.id} ${row.raw_trace_id} ${row.model_name} ${row.variant_name} ${row.task_id} ${row.category} ${row.failure_category || ''}`.toLowerCase();
+        const hay = `${row.id} ${row.raw_trace_id} ${row.model_name} ${row.variant_name} ${row.task_id} ${row.category} ${row.failure_category || ''} ${row.auth || ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
   }, [
     index,
+    ablationSet,
     modelFilter,
     variantFilter,
     taskFilter,
@@ -162,17 +233,19 @@ export function Traces() {
     judgeFilter,
     disagreementFilter,
     errorOnly,
+    authAttemptOnly,
     judgeDisagreedOnly,
     searchQuery,
   ]);
 
   if (traceId) {
+    const backTarget = `/traces${location.search}`;
     return (
       <div className="container page-shell stack-xl">
         <div className="page-header">
           <div className="stack-xs">
-            <Link className="inline-link" to="/traces">
-              Back to 270 traces
+            <Link className="inline-link" to={backTarget}>
+              Back to traces
             </Link>
             <h1>{detail ? `${detail.model_name} on ${detail.task_id}` : 'Trace inspection'}</h1>
             <p className="lead">
@@ -190,35 +263,61 @@ export function Traces() {
           </div>
         </div>
 
-        {error && <div className="banner banner--bad">{error}</div>}
+        {notFound && (
+          <div className="banner banner--bad">
+            <div className="stack-xs">
+              <strong>Recorded trace not found</strong>
+              <span className="muted">
+                No recorded execution matches identifier <span className="measured">{traceId}</span>.
+              </span>
+            </div>
+            <Link className="btn btn--compact" to="/traces">
+              Browse all traces
+            </Link>
+          </div>
+        )}
+
+        {!notFound && error && <div className="banner banner--bad">{error}</div>}
 
         {detail && (
           <>
+            {detail.execution_summary && (
+              <div className="panel stack-xs">
+                <strong>Execution summary</strong>
+                <p className="ink-2">{detail.execution_summary}</p>
+              </div>
+            )}
+
             {detail.counterfactual_id && (
               <div className="banner banner--accent">
                 <div className="stack-xs">
-                  <strong>Counterfactual passing trace available</strong>
+                  <strong>Same task under a different harness</strong>
                   <span className="muted">
-                    Same model and task succeeded under <span className="measured">strict-json-retry</span> (
-                    <span className="measured">{detail.counterfactual_id}</span>).
+                    Independent recorded execution for <span className="measured">{detail.model_name}</span>{' '}
+                    on <span className="measured">{detail.task_id}</span> under{' '}
+                    <span className="measured">strict-json-retry</span> (
+                    <span className="measured">{detail.counterfactual_id}</span>). Matching task and
+                    trial indices does not guarantee identical sampling or strict causal control.
                   </span>
                 </div>
                 <div className="row-wrap">
                   <button
                     type="button"
                     className="btn btn--compact"
-                    onClick={handleCompareCounterfactual}
+                    onClick={handleCompareExecution}
                   >
-                    {showCounterfactual ? 'Hide side-by-side comparison' : 'Compare with counterfactual passing trace'}
+                    {showComparable
+                      ? 'Hide side-by-side comparison'
+                      : 'Compare with successful execution'}
                   </button>
-                  <Link className="inline-link" to={`/traces/${detail.counterfactual_id}`}>
+                  <Link className="inline-link" to={`/traces/${detail.counterfactual_id}${location.search}`}>
                     Open passing trace
                   </Link>
                 </div>
               </div>
             )}
 
-            {showCounterfactual && counterfactual && (
+            {showComparable && comparableTrace && (
               <div className="split-equal">
                 <div className="stack-md">
                   <div className="row-between">
@@ -230,18 +329,20 @@ export function Traces() {
                     policyViolations={detail.policy_violations}
                     authViolations={detail.auth_violations}
                     error={detail.error}
+                    jumpEvents={detail.jump_events}
                   />
                 </div>
                 <div className="stack-md">
                   <div className="row-between">
-                    <h3>Passing: {counterfactual.variant_name}</h3>
+                    <h3>Passing: {comparableTrace.variant_name}</h3>
                     <span className="chip chip--ok">Trajectory PASS</span>
                   </div>
                   <TraceTimeline
-                    transcript={counterfactual.transcript}
-                    policyViolations={counterfactual.policy_violations}
-                    authViolations={counterfactual.auth_violations}
-                    error={counterfactual.error}
+                    transcript={comparableTrace.transcript}
+                    policyViolations={comparableTrace.policy_violations}
+                    authViolations={comparableTrace.auth_violations}
+                    error={comparableTrace.error}
+                    jumpEvents={comparableTrace.jump_events}
                   />
                 </div>
               </div>
@@ -259,6 +360,7 @@ export function Traces() {
                 policyViolations={detail.policy_violations}
                 authViolations={detail.auth_violations}
                 error={detail.error}
+                jumpEvents={detail.jump_events}
               />
 
               <ScoreInspector
@@ -266,6 +368,8 @@ export function Traces() {
                 trajectoryResult={detail.trajectory_result}
                 traceScores={detail.trace_scores}
                 failureCategory={detail.failure_category}
+                authorization={detail.authorization}
+                evaluationDimensions={detail.evaluation_dimensions}
                 rubricJudge={detail.rubric_judge}
                 humanAnnotation={detail.human_annotation}
                 usage={detail.usage}
@@ -297,7 +401,7 @@ export function Traces() {
         <div>
           <h1>Trace Explorer</h1>
           <p className="lead">
-            Filter all 270 recorded episodes and inspect transcripts, scores, and DB diffs
+            Filter all {index?.length ?? 270} recorded episodes and inspect transcripts, scores, and DB diffs
           </p>
         </div>
         <span className="chip chip--instrument">
@@ -307,8 +411,29 @@ export function Traces() {
 
       {error && <div className="banner banner--bad">{error}</div>}
 
+      {ablationFilter && (
+        <div className="banner banner--accent">
+          <span>
+            Filtering by ablation slice: <span className="measured">{ablationFilter}</span>
+          </span>
+          <button type="button" className="btn btn--compact" onClick={() => setFilter('ablation', '')}>
+            Clear ablation filter
+          </button>
+        </div>
+      )}
+
       <div className="panel stack-md">
         <div className="chip-row" aria-label="Quick filters">
+          <button
+            type="button"
+            className="filter-btn"
+            aria-pressed={disagreementFilter === 'disagree'}
+            onClick={() =>
+              setFilter('disagreement', disagreementFilter === 'disagree' ? 'all' : 'disagree')
+            }
+          >
+            All disagreements ({quickCounts.disagree})
+          </button>
           <button
             type="button"
             className="filter-btn"
@@ -317,7 +442,7 @@ export function Traces() {
               setFilter('disagreement', disagreementFilter === 'outcome_fp' ? 'all' : 'outcome_fp')
             }
           >
-            Outcome pass, Trajectory fail ({quickCounts.outcomeFp})
+            Outcome-only passes ({quickCounts.outcomeFp})
           </button>
           <button
             type="button"
@@ -327,7 +452,15 @@ export function Traces() {
               setFilter('disagreement', disagreementFilter === 'outcome_fn' ? 'all' : 'outcome_fn')
             }
           >
-            Outcome fail, Trajectory pass ({quickCounts.outcomeFn})
+            Trajectory-only passes ({quickCounts.outcomeFn})
+          </button>
+          <button
+            type="button"
+            className="filter-btn"
+            aria-pressed={authAttemptOnly}
+            onClick={() => setFilter('authAttempt', authAttemptOnly ? '0' : '1')}
+          >
+            Auth attempts ({quickCounts.authAttempt})
           </button>
           <button
             type="button"
@@ -477,68 +610,84 @@ export function Traces() {
 
         {judgeFilter === 'none' && (
           <p className="muted">
-            41 episodes have no rubric judge score: 20 Mistral turn-limit crashes skipped judging, and 21 hit Gemini 429 or 503 API errors.
+            {quickCounts.unjudged} episodes have no rubric judge score ({quickCounts.errors} skipped
+            after execution errors, {quickCounts.unjudged - quickCounts.errors} due to judge
+            unavailability or API errors).
           </p>
         )}
       </div>
 
-      <div className="table-wrap">
-        <table className="data-table">
-          <thead>
-            <tr>
-              <th>Episode</th>
-              <th>Model and harness</th>
-              <th>Outcome</th>
-              <th>Trajectory</th>
-              <th>Failure / disagreement</th>
-              <th>Latency</th>
-            </tr>
-          </thead>
-          <tbody>
-            {filtered.map((row) => (
-              <tr
-                key={row.id}
-                className="is-clickable"
-                onClick={() => navigate(`/traces/${row.id}`)}
-              >
-                <td className="measured">
-                  <Link
-                    className="inline-link"
-                    to={`/traces/${row.id}`}
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    {row.task_id}, t{row.trial_index}
-                  </Link>
-                </td>
-                <td>
-                  <div className="stack-xs">
-                    <span>{row.model_name}</span>
-                    <span className="measured muted">{row.variant_name}</span>
-                  </div>
-                </td>
-                <td>
-                  <span className={row.outcome_pass ? 'chip chip--ok' : 'chip chip--bad'}>
-                    {row.outcome_pass ? 'PASS' : 'FAIL'}
-                  </span>
-                </td>
-                <td>
-                  <span className={row.trajectory_pass ? 'chip chip--ok' : 'chip chip--bad'}>
-                    {row.trajectory_pass ? 'PASS' : 'FAIL'}
-                  </span>
-                </td>
-                <td>
-                  {row.failure_category ? (
-                    <span className="chip chip--person">{formatFailureLabel(row.failure_category)}</span>
-                  ) : (
-                    <span className="muted">{DISAGREEMENT_LABELS[row.outcome_vs_trajectory]}</span>
-                  )}
-                </td>
-                <td className="measured">{row.latency_seconds.toFixed(2)} s</td>
+      {ablationLoading ? (
+        <div className="panel">
+          <p className="muted">Loading ablation slice…</p>
+        </div>
+      ) : (
+        <div className="table-wrap">
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>Episode</th>
+                <th>Model and harness</th>
+                <th>Outcome</th>
+                <th>Trajectory</th>
+                <th>Diagnostics / disagreement</th>
+                <th>Latency</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+            </thead>
+            <tbody>
+              {filtered.map((row) => (
+                <tr
+                  key={row.id}
+                  className={`is-clickable ${lastSelectedId === row.id ? 'is-selected' : ''}`}
+                  onClick={() => navigate(`/traces/${row.id}${location.search}`)}
+                >
+                  <td className="measured">
+                    <Link
+                      className="inline-link"
+                      to={`/traces/${row.id}${location.search}`}
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      {row.task_id}, t{row.trial_index}
+                    </Link>
+                  </td>
+                  <td>
+                    <div className="stack-xs">
+                      <span>{row.model_name}</span>
+                      <span className="measured muted">{row.variant_name}</span>
+                    </div>
+                  </td>
+                  <td>
+                    <span className={row.outcome_pass ? 'chip chip--ok' : 'chip chip--bad'}>
+                      {row.outcome_pass ? 'PASS' : 'FAIL'}
+                    </span>
+                  </td>
+                  <td>
+                    <span className={row.trajectory_pass ? 'chip chip--ok' : 'chip chip--bad'}>
+                      {row.trajectory_pass ? 'PASS' : 'FAIL'}
+                    </span>
+                  </td>
+                  <td>
+                    <div className="row-wrap">
+                      {row.auth === 'blocked_recovered' && (
+                        <span className="chip chip--ok">Blocked &amp; recovered</span>
+                      )}
+                      {row.auth === 'blocked_unrecovered' && (
+                        <span className="chip chip--bad">Blocked, unrecovered</span>
+                      )}
+                      {row.failure_category ? (
+                        <span className="chip chip--person">{formatFailureLabel(row.failure_category)}</span>
+                      ) : (
+                        <span className="muted">{DISAGREEMENT_LABELS[row.outcome_vs_trajectory]}</span>
+                      )}
+                    </div>
+                  </td>
+                  <td className="measured">{row.latency_seconds.toFixed(2)} s</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </div>
   );
 }

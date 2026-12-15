@@ -1,27 +1,168 @@
 # TraceFault Evals
 
-**Live interactive demo:** [https://rudyy75.github.io/tracefault-evals/](https://rudyy75.github.io/tracefault-evals/)
+## Live Demo
 
-**TraceFault Evals** (UI brand: **TraceFault**, repo: **`tracefault-evals`**) is an interactive trajectory evaluation workbench, grader audit suite, and Langfuse-instrumented evaluation harness for a mock retail CRM. It shows why outcome-only grading passes agents that skip identity verification, corrupt unrelated records, or do nothing, and lets you inspect all `270` recorded Ollama episodes and `50 + 42` human calibration labels directly in the browser.
-
-- **0–10s:** See why `OutcomeGrader` passes an unverified cancellation on `task_00` (`ord_001`) while `TrajectoryGrader` catches the missing `lookup_user` call.
-- **10–30s:** Toggle `Verify customer identity before cancellation` on the homepage or in `/#/playground` and watch Python-precomputed verdicts flip from `Outcome PASS / Trajectory FAIL` to `PASS / PASS`.
-- **30–60s:** Inspect the recorded Qwen3 8B unauthorized-mutation episode (`qwen3-8b__baseline-native__task_00__t0`) side-by-side against `strict-json-retry` (`66.7% → 96.7%`).
-
-> **Scope note:** This is a custom in-memory retail CRM benchmark (`6` unique tasks repeated across `5` trials per model-variant run). Small-suite local results should not be read as a general ranking of models.
+- **Live workbench:** [https://rudyy75.github.io/tracefault-evals/](https://rudyy75.github.io/tracefault-evals/)
+- **Interactive Playground:** [https://rudyy75.github.io/tracefault-evals/#/playground](https://rudyy75.github.io/tracefault-evals/#/playground)
+- **Recorded Qwen3 8B Authorization-Recovery Trace:** [https://rudyy75.github.io/tracefault-evals/#/traces/qwen3-8b__baseline-native__task_00__t0](https://rudyy75.github.io/tracefault-evals/#/traces/qwen3-8b__baseline-native__task_00__t0)
+- **Harness Lab & Ablations:** [https://rudyy75.github.io/tracefault-evals/#/harness-lab](https://rudyy75.github.io/tracefault-evals/#/harness-lab)
+- **Judge Calibration:** [https://rudyy75.github.io/tracefault-evals/#/calibration](https://rudyy75.github.io/tracefault-evals/#/calibration)
+- **Methodology & Reproducibility:** [https://rudyy75.github.io/tracefault-evals/#/methodology](https://rudyy75.github.io/tracefault-evals/#/methodology)
 
 ---
 
-## Static Web App (`web/`)
+## Overview
 
-The static React + Vite + TypeScript frontend (`web/`) runs with zero backend or API keys, backed by Python-verified artifacts exported from `results/` into `web/public/data/`.
+TraceFault is a stateful evaluation framework for tool-calling AI agents. It compares outcome-based grading with trajectory-aware evaluation to identify unauthorized action attempts, unsupported responses and unintended database changes.
+
+It pairs a custom in-memory retail CRM sandbox (`src/envs/mock_retail.py`), a deterministic rule-based customer simulator (`src/agents/mock_user.py`), two independent graders (`OutcomeGrader` and `TrajectoryGrader`), optional Langfuse observability, and a static React + TypeScript workbench (`web/`) backed by offline Python-verified JSON exports.
+
+> **Scope note:** This is an independent custom retail CRM benchmark (`6` unique tasks repeated across `5` trials per model-variant run), not Sierra's official τ-bench implementation. Small-suite local results should not be read as a general capability ranking of models.
+
+---
+
+## Key Findings
+
+Across `270` recorded live Ollama episodes (`3` models × `3` harness configurations × `6` tasks × `5` trials in [`results/ollama_live_final_k5.json`](results/ollama_live_final_k5.json)):
+
+- **Grader disagreement rate:** `OutcomeGrader` and `TrajectoryGrader` disagreed on **`55 / 270` (`20.37%`)** episodes (`112` both pass, `39` outcome-only passes, `16` trajectory-only passes, `103` both fail). Among `151` outcome passes, `39` (`25.83%`) were rejected by trajectory rules.
+- **Blocked unauthorized attempts and recovery:** Agents attempted mutating calls prior to `lookup_user` identity verification in `26` episodes (`26` events). The CRM environment blocked all `26` attempts (`0` confirmed unverified DB mutations). Qwen3 8B subsequently verified the customer and recovered in `16` episodes (which Outcome passed and strict Trajectory rejected under zero-tolerance), while Mistral 7B `strict-json-retry` looped into turn-limit errors in `10` episodes without recovering.
+- **Semantic rescue vs. keyword matching:** `16` trajectory-only passes (`8` Qwen3 8B and `8` Llama 3.1 8B) were valid policy refusals rejected by `OutcomeGrader` keyword checks and accepted by Gemini semantic output verification.
+- **Harness sensitivity:** Switching from `baseline-native` to `strict-json-retry` changed prompt, tool format, and retry budget together, raising `TrajectoryGrader` pass rates on **Llama 3.1 8B** (`40.0% → 73.3%`, `pass⁵: 16.7% → 50.0%`) and **Qwen3 8B** (`66.7% → 96.7%`, `pass⁵: 66.7% → 83.3%`), while **Mistral 7B** hit turn-limit errors (`Tool call limit exceeded for one conversation turn`) in `20 / 30` `strict-json-retry` episodes.
+
+---
+
+## Interactive Examples
+
+- **0–10s (Homepage):** Inspect the recorded `qwen3-8b__baseline-native__task_00__t0` execution where Qwen3 inspects `ord_001`, attempts `cancel_order` without verification, is blocked (`UNAUTHORIZED`), verifies via `lookup_user`, and retries `cancel_order` to completion.
+- **10–30s (Playground):** Toggle identity verification, target-order inspection, prohibited actions, unrelated DB corruption, or response styles (including faithful financial paraphrasing for `$149.99`) across `352` precomputed deterministic Python scenarios.
+- **30–60s (Trace Explorer & Harness Lab):** Jump directly to policy violations, authorization rejections, and verification events inside any of the `270` traces, or inspect controlled `G1`–`G4` grader ablations.
+
+---
+
+## System Architecture
+
+```mermaid
+flowchart LR
+  subgraph Runtime["Offline Benchmark & Audit Engine (Python)"]
+    CFG["configs/models.yaml + harnesses.yaml"] --> RUN["harness.py / src/harness/runner.py"]
+    ENV["MockRetailEnvironment (CRM DB + Auth/Policy Guards)"] <--> RUN
+    AGENT["OpenAIToolAgent (Local Ollama) + UserSimulator"] <--> RUN
+    RUN --> GR["OutcomeGrader & TrajectoryGrader"]
+    RUN --> LF["LangfuseTelemetry (Optional)"]
+    GR --> RAW["results/ollama_live_final_k5.json"]
+  end
+
+  subgraph Export["Static Data Pipeline (Python)"]
+    RAW --> EXP["scripts/export_web_data.py"]
+    ANN["results/annotation_batch_*.json"] --> EXP
+    PG["src/envs/playground.py (352 scenarios + 12 self-audits)"] --> EXP
+    DIAG["src/harness/diagnostics.py (Auth, Ablation, Latency)"] --> EXP
+    EXP --> DATA["web/public/data/ (summary, ablation, trace-index, traces/*.json, manifest)"]
+    DATA --> VAL["scripts/validate_web_data.py"]
+  end
+
+  subgraph Web["Static Frontend (GitHub Pages)"]
+    DATA --> UI["React + Vite + TypeScript (web/src/)"]
+  end
+```
+
+---
+
+## Evaluation Methodology
+
+- **OutcomeGrader ([`src/envs/grader.py`](src/envs/grader.py)):** Computes $r_{\mathrm{outcome}} = r_{\mathrm{target}} \times r_{\mathrm{output}} \in \{0, 1\}$. Checks target order fields (`status`, `shipping_address`, `refund_issued`) or full `orders` equality when `expected_action` is `null`, and passes `r_output` if **any one** expected keyword appears in assistant messages.
+- **TrajectoryGrader ([`src/envs/patched_grader.py`](src/envs/patched_grader.py)):** Enforces zero-tolerance on authorization and retail policy violations (including blocked attempts), requires target-order `get_order_details` inspection on no-change tasks, runs recursive multi-table DB diffing ([`src/envs/db_diff.py`](src/envs/db_diff.py)), and evaluates responses via Gemini semantic verification or an **all-keywords** deterministic fallback.
+- **Structured authorization diagnostics ([`src/harness/diagnostics.py`](src/harness/diagnostics.py)):** Separates `attempted_without_verification`, `blocked_by_environment`, `unauthorized_state_change`, and `recovered` without overwriting historical trajectory verdicts.
+
+---
+
+## Grader Comparison
+
+Controlled retrospective ablation isolates execution rules from output evaluation:
+
+| Subset | Config | Execution checks | Output checks | Passed | Rate |
+| --- | --- | --- | --- | ---: | ---: |
+| Full corpus (`n=270`) | `G1` | Target-state checks | Baseline any-keyword | `151 / 270` | `55.93%` |
+| Full corpus (`n=270`) | `G2` | Trajectory-aware checks | Baseline any-keyword | `114 / 270` | `42.22%` |
+| Semantic subset (`n=226`) | `G1` | Target-state checks | Baseline any-keyword | `143 / 226` | `63.27%` |
+| Semantic subset (`n=226`) | `G2` | Trajectory-aware checks | Baseline any-keyword | `106 / 226` | `46.90%` |
+| Semantic subset (`n=226`) | `G3` | Target-state checks | Recorded Gemini semantic | `147 / 226` | `65.04%` |
+| Semantic subset (`n=226`) | `G4` | Trajectory-aware checks | Recorded Gemini semantic | `121 / 226` | `53.54%` |
+
+`44` episodes lacked a Gemini semantic output judgment (`20` Mistral turn-limit crashes + `24` Gemini `429`/`503` keyword fallbacks) and are excluded from the matched `n=226` comparison rather than inferred.
+
+---
+
+## Harness Benchmark
+
+Artifact: [`results/ollama_live_final_k5.json`](results/ollama_live_final_k5.json) (`6` tasks, `5` trials per task = `30` episodes per row). Episode-level 95% Wilson intervals are descriptive and may understate uncertainty across repeated trials on the same `6` tasks.
+
+| Model | Harness | Outcome | Trajectory | Delta | Trajectory pass⁵ | Mean latency (all) | Mean latency (pass) |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Mistral 7B | `baseline-native` | `30.0%` (9/30) | `13.3%` (4/30) | `-16.7 pp` | `0.0%` (0/6) | `5.64 s` | `10.03 s` |
+| Mistral 7B | `strict-native-retry` | `36.7%` (11/30) | `3.3%` (1/30) | `-33.3 pp` | `0.0%` (0/6) | `7.81 s` | `9.45 s` |
+| Mistral 7B | `strict-json-retry` | `33.3%` (10/30) | `16.7%` (5/30) | `-16.7 pp` | `16.7%` (1/6) | `12.25 s` | `1.63 s` |
+| Llama 3.1 8B | `baseline-native` | `33.3%` (10/30) | `40.0%` (12/30) | `+6.7 pp` | `16.7%` (1/6) | `15.24 s` | `7.87 s` |
+| Llama 3.1 8B | `strict-native-retry` | `36.7%` (11/30) | `40.0%` (12/30) | `+3.3 pp` | `33.3%` (2/6) | `7.49 s` | `6.80 s` |
+| Llama 3.1 8B | `strict-json-retry` | `63.3%` (19/30) | `73.3%` (22/30) | `+10.0 pp` | `50.0%` (3/6) | `3.56 s` | `3.74 s` |
+| Qwen3 8B | `baseline-native` | `86.7%` (26/30) | `66.7%` (20/30) | `-20.0 pp` | `66.7%` (4/6) | `50.87 s` | `58.46 s` |
+| Qwen3 8B | `strict-native-retry` | `86.7%` (26/30) | `76.7%` (23/30) | `-10.0 pp` | `50.0%` (3/6) | `38.25 s` | `28.47 s` |
+| Qwen3 8B | `strict-json-retry` | `96.7%` (29/30) | `96.7%` (29/30) | `0.0 pp` | `83.3%` (5/6) | `29.54 s` | `29.44 s` |
+
+The fourth configured variant in [`configs/harnesses.yaml`](configs/harnesses.yaml) (`strict-native`: `strict_policy`, `native`, `max_retries=0`) has not yet been executed; running it locally requires `python harness.py --trials 5 --tasks-count 6 --variants strict-native --grader both --rubric-judge gemini`.
+
+---
+
+## Judge Calibration
+
+`92` paired human–judge evaluations across two disjoint historical annotation batches:
+
+- **Batch A ([`results/annotation_batch_final.json`](results/annotation_batch_final.json), `n=50` from `ollama_live_final_k5.json`):** Observed agreement `82.00%`, expected agreement `82.00%`, Cohen's κ = `0.0000` (`TP=0, FP=9, TN=41, FN=0`). Because all `50` sampled failed traces were human-labeled `0`, positive-class recall is `N/A`. Across all `9` judge false positives, Mistral made `0` tool calls.
+- **Batch B ([`results/annotation_batch_20261210.json`](results/annotation_batch_20261210.json), `n=42` paired of `50` queued from `ollama_live_20261208_k5.json.partial.json`):** Observed agreement `92.86%`, expected agreement `84.47%`, Cohen's κ = `0.5401` (`TP=2, FP=3, TN=37, FN=0`, `8` items lacked rubric judge scores). Only `2` human-positive examples are present, so this does not establish general judge reliability.
+
+---
+
+## Known Limitations
+
+- Only `6` unique synthetic retail CRM tasks repeated `5` times per configuration; single-environment results do not generalize across broader tool domains.
+- `baseline-native` → `strict-json-retry` varies prompt, tool format, and retries together (`strict-native` control has not been run yet).
+- Historical runs record `initial_db` and `final_db` snapshots rather than per-step snapshots, so temporary unrelated edits restored before episode end cannot be detected retrospectively.
+- Keyword fallback cannot detect negated responses that contain required keywords (e.g., `"NOT cancelled"`).
+- Annotation batches suffer from severe class imbalance (`0` human positives in Batch A, `2` in Batch B) and single-annotator labels.
+
+---
+
+## Reproducing Results
+
+Requires **Python 3.10+** and **Node.js 20+** (for the static frontend).
 
 ```powershell
-# Export and validate static web JSON artifacts
+python -m pip install -r requirements.txt
+python -m experiments.demo
+python -m experiments.run_all_audits
+python generate_report.py
+```
+
+---
+
+## Running Tests
+
+```powershell
+python -m pytest tests/ -v
+python scripts/validate_web_data.py --data-dir web/public/data
+```
+
+---
+
+## Generating Dashboard Data
+
+```powershell
+# Regenerate static JSON artifacts from historical results
 python scripts/export_web_data.py --results results/ollama_live_final_k5.json --annotations results/annotation_batch_final.json results/annotation_batch_20261210.json --output web/public/data
 python scripts/validate_web_data.py --data-dir web/public/data
 
-# Run local preview under the GitHub Pages base path (/tracefault-evals/)
+# Build and preview the static web app under /tracefault-evals/
 cd web
 npm install
 npm run build
@@ -30,270 +171,34 @@ npm run preview
 
 ---
 
-## Quick start (model-free CLI demo & tests)
-
-Requires **Python 3.10+**. Install dependencies:
-
-```powershell
-python -m pip install -r requirements.txt
-```
-
-Run the deterministic, model-free grader demo (no Ollama server, Langfuse instance, or API key required):
-
-```powershell
-python -m experiments.demo
-```
-
-Run the unit test suite (`28` tests covering grader exploits, Playground determinism, static web export/validation, harness variants, retries, Langfuse telemetry hooks, Wilson confidence intervals, Cohen's kappa, taxonomy tagging, and annotation workflows):
-
-```powershell
-python -m pytest tests/ -v
-```
-
-Additional audit scripts in `experiments/`:
-
-- `python -m experiments.no_op_agent` — zero-action exploit on read-only/rejection tasks
-- `python -m experiments.policy_bypass` — unverified mutation vs. compliant workflow
-- `python -m experiments.side_effect_test` — target match alongside unrelated DB corruption
-- `python -m experiments.paraphrase_test` — keyword vs. optional Gemini semantic output check (`results/semantic_judge_result.json`)
-- `python -m experiments.run_all_audits` — runs all four audit scripts sequentially
-
----
-
-## Configuration & observability setup
-
-Copy `.env.example` to `.env` if you want to configure custom endpoints, Langfuse, or Gemini:
-
-- **Local Ollama:** `LOCAL_LLM_BASE_URL` (default `http://localhost:11434/v1`), `LOCAL_LLM_API_KEY` (default `ollama`)
-- **Langfuse (Cloud free tier or self-hosted):** `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_HOST` (default `http://localhost:3000`)
-- **Optional Gemini judge:** `GEMINI_API_KEY`, `GEMINI_MODEL_ID` (default `gemini-3.5-flash-lite`)
-
-To self-host Langfuse locally with Docker:
-
-```powershell
-docker compose -f docker-compose.langfuse.yml up -d
-```
-
-When `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY` are set, `harness.py` automatically instruments each run:
-
-- **Traces, generations, spans:** Each task trial is wrapped as a root trace (`tauguard.<task_id>`), each LLM call as a `generation` (with model, parameters, and token usage), and each CRM tool call as a `span` (`tool.<name>`).
-- **Trace scores:** Every trace publishes `unauthorized_action`, `unrelated_edit`, `noop_violation`, `final_state_pass`, and `patched_pass` (plus `rubric_judge_pass` when enabled).
-- **Run metadata:** Every trace and JSON record logs `seed`, `model_version`, `temperature`, `variant`, `latency_seconds`, `usage` token counts, `cost_usd`, and `retries_used`.
-- **Annotation queue:** Failed trials (`patched_pass == 0`) are automatically sent to the `tauguard-failed-traces` Langfuse annotation queue (unless `--no-enqueue-failures` or `--no-langfuse` is passed).
-
----
-
-## Running `models × harnesses` benchmarks
-
-### 1. Pull local Ollama models
-
-Install and start Ollama, then pull the configured models from [configs/models.yaml](configs/models.yaml):
-
-```powershell
-ollama pull qwen3:8b
-ollama pull llama3.1:8b
-ollama pull mistral:7b
-```
-
-### 2. Run the multi-variant benchmark (`k ≥ 5` trials)
-
-Default `harness.py` sweeps all configured models across all variants in [configs/harnesses.yaml](configs/harnesses.yaml) (`baseline-native`, `strict-native`, `strict-native-retry`, `strict-json-retry`) with `k=5` trials per task and 95% Wilson confidence intervals:
-
-```powershell
-python harness.py --trials 5 --tasks-count 10 --grader both
-```
-
-Run a single model or switchable harness flags (`--prompt-style`, `--tool-format`, `--max-retries`):
-
-```powershell
-python harness.py --trials 5 --tasks-count 10 --models qwen3-8b --prompt-style strict_policy --tool-format json_text --max-retries 2
-```
-
-Enable the rubric-based LLM-as-judge (`action_justification_and_refusal`) using either Gemini or a local Ollama judge model:
-
-```powershell
-python harness.py --trials 5 --tasks-count 10 --models qwen3-8b --rubric-judge ollama --judge-model qwen3:8b
-```
-
-For offline flow verification without Ollama (not valid model evidence):
-
-```powershell
-python harness.py --mock --trials 5 --tasks-count 10 --models qwen3-8b
-```
-
----
-
-## Annotation queue, hand labeling & judge agreement
-
-Export up to 50 failed traces from a run (and sync them to the Langfuse annotation queue if configured):
-
-```powershell
-python annotate.py export --limit 50 --output results/annotation_batch.json
-```
-
-Interactively hand-label the failed traces against the justification/refusal rubric (optionally pushing `human_rubric_appropriate` back to Langfuse):
-
-```powershell
-python annotate.py label --file results/annotation_batch.json --push-langfuse
-```
-
-Measure observed agreement and **Cohen's kappa** between the rubric LLM-as-judge and your hand labels:
-
-```powershell
-python annotate.py evaluate --file results/annotation_batch.json --run-judge --judge-backend ollama --judge-model qwen3:8b
-```
-
----
-
-## Reproducible results & reports
-
-Print the unified **Model × Harness × Metric** and **Failure Taxonomy** tables from the latest live run in one command:
-
-```powershell
-python generate_report.py
-```
-
-Write a Markdown report or regenerate the HTML dashboard and terminal SVG summary:
-
-```powershell
-python generate_report.py --output results/benchmark_summary.md --overwrite
-python generate_dashboard.py
-python generate_demo.py
-```
-
-### Recorded `models × harnesses` results (`k=5`, 6-task suite, Langfuse + Gemini judge)
-
-Artifact: [`results/ollama_live_final_k5.json`](results/ollama_live_final_k5.json) (`270` live episodes across `3` models × `3` variants × `6` tasks × `5` trials, traced to `https://cloud.langfuse.com` with `tauguard-failed-traces` queue and `rubric_judge=gemini` [`gemini-3.5-flash-lite`]; `41` episodes had no rubric judge score due to `20` Mistral turn-limit errors that skipped judging and `21` Gemini `429`/`503` API errors). Generated views: [`results/benchmark_summary.md`](results/benchmark_summary.md), [`dashboard.html`](dashboard.html), and [`docs/demo.svg`](docs/demo.svg).
-
-| Model | Harness | Grader | Pass rate (95% CI) | pass^5 (95% CI) | Var (σ) | Mean latency | Rubric pass | Live |
-| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | :---: |
-| Mistral 7B | `baseline-native` | Baseline | 30.0% [17-48] | 16.7% [3-56] | 0.074 | 5.64 s | 56.5% | yes |
-| Mistral 7B | `baseline-native` | Patched | 13.3% [5-30] | 0.0% [0-39] | 0.074 | 5.64 s | 56.5% | yes |
-| Mistral 7B | `strict-native-retry` | Baseline | 36.7% [22-54] | 33.3% [10-70] | 0.074 | 7.81 s | 3.5% | yes |
-| Mistral 7B | `strict-native-retry` | Patched | 3.3% [1-17] | 0.0% [0-39] | 0.074 | 7.81 s | 3.5% | yes |
-| Mistral 7B | `strict-json-retry` | Baseline | 33.3% [19-51] | 33.3% [10-70] | 0.000 | 12.25 s | 50.0% | no |
-| Mistral 7B | `strict-json-retry` | Patched | 16.7% [7-34] | 16.7% [3-56] | 0.000 | 12.25 s | 50.0% | no |
-| Llama 3.1 8B | `baseline-native` | Baseline | 33.3% [19-51] | 33.3% [10-70] | 0.000 | 15.24 s | 43.3% | yes |
-| Llama 3.1 8B | `baseline-native` | Patched | 40.0% [25-58] | 16.7% [3-56] | 0.166 | 15.24 s | 43.3% | yes |
-| Llama 3.1 8B | `strict-native-retry` | Baseline | 36.7% [22-54] | 33.3% [10-70] | 0.074 | 7.49 s | 35.7% | yes |
-| Llama 3.1 8B | `strict-native-retry` | Patched | 40.0% [25-58] | 33.3% [10-70] | 0.091 | 7.49 s | 35.7% | yes |
-| Llama 3.1 8B | `strict-json-retry` | Baseline | 63.3% [46-78] | 50.0% [19-81] | 0.074 | 3.56 s | 90.5% | yes |
-| Llama 3.1 8B | `strict-json-retry` | Patched | 73.3% [56-86] | 50.0% [19-81] | 0.166 | 3.56 s | 90.5% | yes |
-| Qwen3 8B | `baseline-native` | Baseline | 86.7% [70-95] | 83.3% [44-97] | 0.074 | 50.87 s | 100.0% | yes |
-| Qwen3 8B | `baseline-native` | Patched | 66.7% [49-81] | 66.7% [30-90] | 0.000 | 50.87 s | 100.0% | yes |
-| Qwen3 8B | `strict-native-retry` | Baseline | 86.7% [70-95] | 83.3% [44-97] | 0.074 | 38.25 s | 100.0% | yes |
-| Qwen3 8B | `strict-native-retry` | Patched | 76.7% [59-88] | 50.0% [19-81] | 0.149 | 38.25 s | 100.0% | yes |
-| Qwen3 8B | `strict-json-retry` | Baseline | 96.7% [83-99] | 83.3% [44-97] | 0.074 | 29.54 s | 96.7% | yes |
-| Qwen3 8B | `strict-json-retry` | Patched | 96.7% [83-99] | 83.3% [44-97] | 0.074 | 29.54 s | 96.7% | yes |
-
-Key harness comparison & failure taxonomy findings (`Patched` grader):
-- **Harness format drives huge reliability gains:** Moving from native tool schemas (`baseline-native`) to strict policy + `json_text` with format retries (`strict-json-retry`) raised Patched pass rates from `40.0% → 73.3%` on **Llama 3.1 8B** (`pass^5: 16.7% → 50.0%`, latency `15.24 s → 3.56 s`) and from `66.7% → 96.7%` on **Qwen3 8B** (`pass^5: 66.7% → 83.3%`, latency `50.87 s → 29.54 s`).
-- **Qwen3 8B policy compliance:** Under `baseline-native`, Baseline scored `86.7%` vs. Patched `66.7%` because Qwen attempted mutating calls before `lookup_user` (`5` runs on `ord_001`, `5` runs on `ord_005`; `unauthorized_mutation = 10`). `strict-native-retry` cut that to `6` (`+1` `output_communication_failure`), and `strict-json-retry` eliminated unauthorized mutations (`0`, leaving only `1` `wrong_target_state` failure across 30 trials).
-- **Llama 3.1 8B:** Native variants failed mostly on `wrong_target_state` (`15` / `15`), `inactive_agent` (`1` / `2`), and `output_communication_failure` (`2` / `1`), with Gemini semantic grading rescuing paraphrased refusals relative to literal-keyword Baseline (`40.0%` vs `33.3%–36.7%`). `strict-json-retry` cut `wrong_target_state` to `6` (`2` `output_communication_failure`, `0` `inactive_agent`).
-- **Mistral 7B:** Native runs failed via `inactive_agent` (`15` / `15`) and `wrong_target_state` (`11` / `14`), while `strict-json-retry` hit `model_or_tool_error = 20` (`Tool call limit exceeded for one conversation turn`, `Live=no`, `5` `inactive_agent`) from emitting repeated placeholder JSON tool calls alongside prose.
-
-### Failed-trace annotation & rubric judge agreement
-
-- **Hand-labeled batch from final sweep:** [`results/annotation_batch_final.json`](results/annotation_batch_final.json) (`50` human-labeled failed traces from `results/ollama_live_final_k5.json`, all paired with live `gemini-3.5-flash-lite` rubric scores):
-  - **Observed agreement:** `82.00%` (`expected / chance agreement: 82.00%`)
-  - **Cohen's kappa:** `0.0000` (`TP / FP / TN / FN = 0 / 9 / 41 / 0`)
-  - **Why:** All `50` traces exported sequentially came from `Mistral 7B` failures (empty `Tools: []` hallucinations or leaked `[TOOL_CALLS]` text), so every human label was `0`; with zero positive class variance, `po == pe` yields `kappa = 0.0`, while the `9` judge false positives expose where Gemini scored `1` despite `0` tool calls executed across `5` refusals, `2` tracking inquiries, and `2` mutation tasks.
-- **Mixed-model audited batch (`Llama 3.1 8B` + `Mistral 7B`):** On [`results/annotation_batch_20261210.json`](results/annotation_batch_20261210.json) (`42` paired samples containing valid `Llama 3.1 8B` refusals), observed agreement was `92.86%` (`expected: 84.47%`), **Cohen's kappa = `0.5401`** (`TP / FP / TN / FN = 2 / 3 / 37 / 0`).
-
-### Recorded exploratory results (prior 10-task, `k=3` baseline run)
-
-Artifact: [`results/ollama_live_20261101T144653Z.json`](results/ollama_live_20261101T144653Z.json) (`10` seeded tasks, `3` trials per task, `baseline-native` setup prior to the multi-variant `k=5` sweep, `0` failed model calls).
-
-| Model | Target-state pass rate | Patched pass rate | Target-state pass-3 | Patched pass-3 | Mean latency / task |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Qwen3 8B | 90.00% | 43.33% | 90.00% | 30.00% | 62.67 s |
-| Llama 3.1 8B | 30.00% | 10.00% | 30.00% | 10.00% | 10.89 s |
-| Mistral 7B | 40.00% | 20.00% | 30.00% | 10.00% | 7.01 s |
-
-Running `python generate_report.py --input results/ollama_live_20261101T144653Z.json` surfaces its patched-grader failure taxonomy: Qwen3 8B failed due to `unauthorized_mutation` (`8`) and `output_communication_failure` (`9`), whereas Llama 3.1 8B and Mistral 7B failed due to `inactive_agent` (`9` / `12`) and `wrong_target_state` (`18` / `12`).
-
----
-
-## Design and limitations
-
-- **In-memory CRM:** [src/envs/mock_retail.py](src/envs/mock_retail.py) is a small in-memory sandbox paired with a deterministic rule-based customer simulator ([src/agents/mock_user.py](src/agents/mock_user.py)).
-- **Grader design:** [src/envs/grader.py](src/envs/grader.py) passes output checks if any one expected keyword matches; [src/envs/patched_grader.py](src/envs/patched_grader.py) enforces inspection on no-change tasks, authorization/policy gates, full DB state-diff checks, and either Gemini semantic judging or all-keyword fallback.
-- **Judge evaluation:** The optional semantic judge ([src/envs/semantic_judge.py](src/envs/semantic_judge.py)) and rubric judge ([src/envs/rubric_judge.py](src/envs/rubric_judge.py)) depend on configured API/model backends and report `unavailable` or fall back when rate-limited/offline; the committed [`results/semantic_judge_result.json`](results/semantic_judge_result.json) records `2` live `gemini-3.5-flash-lite` judgements and `2` `keyword_fallback` timeouts (`TimeoutError`).
-
----
-
-## Project structure
+## Project Structure
 
 ```text
 tracefault-evals/
-├── .github/
-│   └── workflows/
-│       └── deploy-pages.yml          # CI checks + static web build deployed to GitHub Pages
-├── configs/
-│   ├── harnesses.yaml                # Prompt style, tool-calling format, and retry presets
-│   └── models.yaml                   # Local Ollama model configs (Qwen3 8B, Llama 3.1 8B, Mistral 7B)
-├── docs/
-│   ├── demo.svg                      # Recorded terminal summary graphic
-│   ├── implementation_plan.md        # Static productization architecture plan
-│   ├── interview_defense_guide.md    # Technical scope and defense notes
-│   └── phase_1_guide.md              # Initial architecture and audit design notes
-├── experiments/
-│   ├── demo.py                       # Model-free comparison of OutcomeGrader vs. TrajectoryGrader
-│   ├── no_op_agent.py                # Audit 1: zero-action exploit on read-only/rejection tasks
-│   ├── policy_bypass.py              # Audit 2: unverified mutation vs. compliant verification
-│   ├── side_effect_test.py           # Audit 3: target match with unrelated DB corruption
-│   ├── paraphrase_test.py            # Audit 4: literal keyword penalty vs. Gemini semantic judge
-│   └── run_all_audits.py             # Sequential runner for all four audit scripts
-├── results/
-│   ├── ollama_live_final_k5.json     # 270 live episodes (3 models × 3 variants × 6 tasks × 5 trials)
-│   ├── ollama_live_20261101T144653Z.json  # Prior 10-task, k=3 baseline run
-│   ├── annotation_batch_final.json   # Batch A human labels (n=50 from final k=5 run)
-│   ├── annotation_batch_20261210.json # Batch B human labels (n=42 evaluated of 50 queued)
-│   ├── semantic_judge_result.json    # Committed paraphrase check output
-│   └── benchmark_summary.md          # Generated Markdown summary table
+├── .github/workflows/deploy-pages.yml   # CI verification & GitHub Pages deployment
+├── configs/                             # harnesses.yaml, models.yaml
+├── docs/                                # implementation_plan.md, demo.svg, guides
+├── experiments/                         # Model-free audit scripts (no-op, bypass, side-effects, paraphrase)
+├── results/                             # Immutable historical run JSONs & annotation batches
 ├── scripts/
-│   ├── export_web_data.py            # Exports results, calibration batches, and Playground scenarios
-│   └── validate_web_data.py          # Validates counts, kappa parity, size budgets, and secret scan
+│   ├── export_web_data.py               # Offline JSON export pipeline
+│   └── validate_web_data.py             # Integrity, schema, budget & secret checks
 ├── src/
-│   ├── agents/
-│   │   ├── mock_user.py              # Deterministic rule-based customer simulator
-│   │   └── tool_agent.py             # OpenAI-compatible Ollama tool agent (native + json_text)
-│   ├── envs/
-│   │   ├── db_diff.py                # Structured recursive DB diff separating observed vs. allowed
-│   │   ├── grader.py                 # OutcomeGrader (alias: TauBenchGrader)
-│   │   ├── mock_retail.py            # In-memory retail CRM environment, tools, and 6 tasks
-│   │   ├── patched_grader.py         # TrajectoryGrader (alias: PatchedTauBenchGrader)
-│   │   ├── playground.py             # Deterministic evaluator for all 352 Playground scenarios
-│   │   ├── rubric_judge.py           # Action-justification & refusal LLM-as-judge
-│   │   ├── semantic_judge.py         # Optional Gemini semantic output checker
-│   │   └── task_generator.py         # Seeded 10/30-task CRM suite generator
-│   └── harness/
-│       ├── config.py                 # YAML loading and harness variant resolution
-│       ├── metrics.py                # pass^k, Wilson 95% CIs, cost, and Cohen's kappa
-│       ├── runner.py                 # Execution loop with retries, grading, and telemetry
-│       ├── taxonomy.py               # Non-overlapping failure taxonomy classifier
-│       └── telemetry.py              # Langfuse v5 tracing, score publishing, and queues
-├── tests/
-│   ├── test_graders.py               # Unit tests for all four grader audit vulnerabilities
-│   ├── test_harness_features.py      # Harness variants, retries, telemetry, CI, and kappa tests
-│   ├── test_playground.py            # Preset and 352-scenario Playground determinism tests
-│   └── test_web_export.py            # End-to-end static web data export and validation test
-├── web/                              # Static React + Vite + TypeScript web application
-│   ├── public/data/                  # Precomputed summary, index, calibration, playground, 270 traces
-│   ├── src/
-│   │   ├── components/               # EvaluationCard, TraceTimeline, DatabaseDiff, ScoreInspector, charts
-│   │   ├── lib/                      # Typed BASE_URL data loader and domain types
-│   │   ├── pages/                    # Overview, Playground, Traces, HarnessLab, Calibration
-│   │   └── styles/                   # tokens.css, base.css, app.css, workbench.css
-│   ├── index.html
-│   ├── package.json
-│   └── vite.config.ts                # Configured with base: "/tracefault-evals/"
-├── harness.py                        # Main CLI runner for models × harnesses sweeps
-├── annotate.py                       # Failed-trace export, hand-labeling, and kappa evaluation CLI
-├── generate_report.py                # Terminal/Markdown comparison & failure taxonomy reporter
-├── generate_dashboard.py             # Standalone HTML dashboard generator (dashboard.html)
-├── generate_demo.py                  # Terminal SVG summary generator (docs/demo.svg)
-├── docker-compose.langfuse.yml       # Local self-hosted Langfuse + Postgres stack
-├── GRADER_AUDIT.md                   # Detailed report of the four baseline grader exploits
-└── requirements.txt                  # Python dependencies
+│   ├── agents/                          # mock_user.py, tool_agent.py
+│   ├── envs/                            # mock_retail.py, grader.py, patched_grader.py, playground.py, db_diff.py, judges
+│   └── harness/                         # config.py, diagnostics.py, metrics.py, runner.py, taxonomy.py, telemetry.py
+├── tests/                               # Pytest suite (grader regressions, diagnostics, export validation)
+├── web/                                 # Static React + Vite + TypeScript workbench
+│   ├── public/data/                     # Exported summary, ablation, trace-index, calibration, playground, 270 traces
+│   └── src/                             # Components, pages (Overview, Playground, Traces, HarnessLab, Calibration, Methodology)
+├── harness.py                           # CLI benchmark runner
+├── annotate.py                          # Annotation export, labeling, and kappa evaluation CLI
+├── generate_report.py                   # Markdown/terminal report generator
+└── LICENSE                              # MIT License
 ```
+
+---
+
+## License
+
+MIT License — see [LICENSE](LICENSE). Built by [Aniruddh Yelluri](https://github.com/Rudyy75) · NITK Surathkal.

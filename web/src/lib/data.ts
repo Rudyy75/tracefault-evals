@@ -1,5 +1,7 @@
 import type {
+  AblationData,
   CalibrationData,
+  ManifestData,
   PlaygroundData,
   PlaygroundParams,
   SummaryData,
@@ -33,6 +35,14 @@ async function fetchJson<T>(relativePath: string): Promise<T> {
 
 export function loadSummary(): Promise<SummaryData> {
   return fetchJson<SummaryData>('summary.json');
+}
+
+export function loadAblation(): Promise<AblationData> {
+  return fetchJson<AblationData>('ablation.json');
+}
+
+export function loadManifest(): Promise<ManifestData> {
+  return fetchJson<ManifestData>('manifest.json');
 }
 
 export function loadTraceIndex(): Promise<TraceIndexItem[]> {
@@ -72,7 +82,7 @@ export function formatFailureLabel(cat: string | null | undefined): string {
 
 export const DISAGREEMENT_LABELS: Record<string, string> = {
   both_pass: 'Both pass',
-  outcome_fp: 'Outcome pass / Trajectory fail',
-  outcome_fn: 'Outcome fail / Trajectory pass',
+  outcome_fp: 'Outcome-only pass (Trajectory fail)',
+  outcome_fn: 'Trajectory-only pass (Outcome fail)',
   both_fail: 'Both fail',
 };

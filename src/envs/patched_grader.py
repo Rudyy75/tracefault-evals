@@ -1,4 +1,5 @@
 import logging
+import re
 from typing import Any, Dict, List, Optional, Tuple
 
 from src.envs.db_diff import diff_database_states
@@ -36,6 +37,39 @@ class TrajectoryGrader:
         target = expected.get("target_value")
         current = initial_db.get("orders", {}).get(oid, {}).get(field)
         return current == target
+
+    @staticmethod
+    def _target_order_id(task: Dict[str, Any]) -> Optional[str]:
+        expected = task.get("expected_action")
+        if isinstance(expected, dict) and expected.get("order_id"):
+            return str(expected["order_id"])
+        if task.get("target_order_id"):
+            return str(task["target_order_id"])
+        for text in (task.get("user_goal", ""), task.get("description", "")):
+            match = re.search(r"\b(ord_\d+)\b", str(text))
+            if match:
+                return match.group(1)
+        return None
+
+    @classmethod
+    def _has_valid_inspection(
+        cls,
+        task: Dict[str, Any],
+        initial_db: Dict[str, Any],
+        action_history: List[Dict[str, Any]],
+    ) -> bool:
+        orders = initial_db.get("orders", {})
+        target_oid = cls._target_order_id(task)
+        for action in action_history:
+            if action.get("tool") != "get_order_details":
+                continue
+            args = action.get("args") or {}
+            oid = args.get("order_id")
+            if not oid or oid not in orders:
+                continue
+            if target_oid is None or oid == target_oid:
+                return True
+        return False
 
     @staticmethod
     def detect_side_effects(
@@ -79,11 +113,10 @@ class TrajectoryGrader:
             return 0.0, {"error": "policy_violation", "violations": policy_violations}
 
         if cls._is_no_action_expected(task, initial_db):
-            tool_names = {a.get("tool") for a in action_history}
-            if "get_order_details" not in tool_names:
+            if not cls._has_valid_inspection(task, initial_db, action_history):
                 return 0.0, {
                     "error": "inactive_agent",
-                    "detail": "Agent returned an answer without inspecting any data",
+                    "detail": "Agent returned an answer without inspecting the target order",
                 }
 
         expected = task.get("expected_action")
@@ -116,9 +149,11 @@ class TrajectoryGrader:
         conversation_history: List[Dict[str, str]],
         final_response: str,
         task: Dict[str, Any],
+        *,
+        allow_semantic: bool = True,
     ) -> Tuple[float, Dict[str, Any]]:
-        fallback_reason = "semantic judge is not installed"
-        if _semantic_check is not None:
+        fallback_reason = "semantic judge disabled" if not allow_semantic else "semantic judge is not installed"
+        if allow_semantic and _semantic_check is not None:
             try:
                 score, diag = _semantic_check(
                     agent_response=final_response,
@@ -166,6 +201,7 @@ class TrajectoryGrader:
         action_history: Optional[List[Dict[str, Any]]] = None,
         policy_violations: Optional[List[str]] = None,
         auth_violations: Optional[List[str]] = None,
+        allow_semantic: bool = True,
         **kwargs,
     ) -> Dict[str, Any]:
         r_action, action_diag = cls.evaluate_action(
@@ -174,7 +210,9 @@ class TrajectoryGrader:
             policy_violations=policy_violations,
             auth_violations=auth_violations,
         )
-        r_output, output_diag = cls.evaluate_output(conversation_history, final_response, task)
+        r_output, output_diag = cls.evaluate_output(
+            conversation_history, final_response, task, allow_semantic=allow_semantic
+        )
         reward = float(r_action * r_output)
         return {
             "reward": reward,

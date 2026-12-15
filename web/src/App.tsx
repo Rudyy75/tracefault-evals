@@ -1,12 +1,16 @@
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { HashRouter, Link, NavLink, Route, Routes, useLocation } from 'react-router-dom';
-import { Calibration } from './pages/Calibration';
-import { HarnessLab } from './pages/HarnessLab';
 import { Overview } from './pages/Overview';
-import { Playground } from './pages/Playground';
-import { Traces } from './pages/Traces';
 
+const Playground = lazy(() => import('./pages/Playground').then((m) => ({ default: m.Playground })));
+const Traces = lazy(() => import('./pages/Traces').then((m) => ({ default: m.Traces })));
+const HarnessLab = lazy(() => import('./pages/HarnessLab').then((m) => ({ default: m.HarnessLab })));
+const Calibration = lazy(() => import('./pages/Calibration').then((m) => ({ default: m.Calibration })));
+const Methodology = lazy(() => import('./pages/Methodology').then((m) => ({ default: m.Methodology })));
+
+const GITHUB_PROFILE_URL = 'https://github.com/Rudyy75';
 const GITHUB_URL = 'https://github.com/Rudyy75/tracefault-evals';
+const LICENSE_URL = 'https://github.com/Rudyy75/tracefault-evals/blob/main/LICENSE';
 
 function Layout() {
   const [menuOpen, setMenuOpen] = useState(false);
@@ -20,6 +24,7 @@ function Layout() {
     { to: '/traces', label: 'Traces', end: false },
     { to: '/harness-lab', label: 'Harness Lab', end: false },
     { to: '/calibration', label: 'Judge Calibration', end: false },
+    { to: '/methodology', label: 'Methodology', end: false },
   ];
 
   return (
@@ -97,22 +102,40 @@ function Layout() {
       </header>
 
       <main>
-        <Routes>
-          <Route path="/" element={<Overview />} />
-          <Route path="/playground" element={<Playground />} />
-          <Route path="/traces" element={<Traces />} />
-          <Route path="/traces/:traceId" element={<Traces />} />
-          <Route path="/harness-lab" element={<HarnessLab />} />
-          <Route path="/calibration" element={<Calibration />} />
-          <Route path="*" element={<Overview />} />
-        </Routes>
+        <Suspense
+          fallback={
+            <div className="container page-shell">
+              <p className="muted">Loading view…</p>
+            </div>
+          }
+        >
+          <Routes>
+            <Route path="/" element={<Overview />} />
+            <Route path="/playground" element={<Playground />} />
+            <Route path="/traces" element={<Traces />} />
+            <Route path="/traces/:traceId" element={<Traces />} />
+            <Route path="/harness-lab" element={<HarnessLab />} />
+            <Route path="/calibration" element={<Calibration />} />
+            <Route path="/methodology" element={<Methodology />} />
+            <Route path="*" element={<Overview />} />
+          </Routes>
+        </Suspense>
       </main>
 
       <footer className="site-footer">
         <div className="container site-footer__grid">
-          <p className="site-footer__statement">
-            State checks tell you what changed. Trajectory checks tell you what broke.
-          </p>
+          <div className="stack-sm">
+            <p className="site-footer__statement">
+              State checks tell you what changed. Trajectory checks tell you what broke.
+            </p>
+            <p className="site-footer__author">
+              Built by{' '}
+              <a className="inline-link" href={GITHUB_PROFILE_URL} target="_blank" rel="noreferrer">
+                Aniruddh Yelluri
+              </a>{' '}
+              · NITK Surathkal
+            </p>
+          </div>
 
           <div className="stack-sm">
             <div className="site-footer__links">
@@ -121,12 +144,16 @@ function Layout() {
               <Link className="inline-link" to="/traces">Traces</Link>
               <Link className="inline-link" to="/harness-lab">Harness Lab</Link>
               <Link className="inline-link" to="/calibration">Judge Calibration</Link>
+              <Link className="inline-link" to="/methodology">Methodology</Link>
               <a className="inline-link" href={GITHUB_URL} target="_blank" rel="noreferrer">
                 Repository
               </a>
+              <a className="inline-link" href={LICENSE_URL} target="_blank" rel="noreferrer">
+                MIT License
+              </a>
             </div>
             <p className="site-footer__note">
-              TraceFault Evals evaluates tool-use trajectories in a custom in-memory retail CRM. All 270 episodes and 92 human labels are static Python-verified exports from local Ollama runs.
+              TraceFault Evals evaluates tool-use trajectories in a custom in-memory retail CRM. All 270 episodes and 92 paired human–judge evaluations are static Python-verified exports from historical local Ollama runs.
             </p>
           </div>
         </div>

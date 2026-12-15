@@ -5,6 +5,8 @@ import { TraceTimeline } from '../components/TraceTimeline';
 import { formatFailureLabel, loadCalibration } from '../lib/data';
 import type { CalibrationBatch, CalibrationData, CalibrationItem } from '../lib/types';
 
+const STORAGE_KEY = 'tracefault_blind_votes_v1';
+
 function matchesMatrixCell(item: CalibrationItem, cell: MatrixFilter): boolean {
   const h = item.human_label;
   const j = item.rubric_judge.score;
@@ -15,6 +17,11 @@ function matchesMatrixCell(item: CalibrationItem, cell: MatrixFilter): boolean {
   return true;
 }
 
+function formatPctOrNA(value: number | null | undefined): string {
+  if (value === null || value === undefined) return 'N/A';
+  return `${(value * 100).toFixed(2)}%`;
+}
+
 export function Calibration() {
   const [data, setData] = useState<CalibrationData | null>(null);
   const [activeBatchKey, setActiveBatchKey] = useState<'batch_a' | 'batch_b'>('batch_a');
@@ -22,8 +29,23 @@ export function Calibration() {
   const [selectedTraceId, setSelectedTraceId] = useState<string | null>(null);
   const [blindMode, setBlindMode] = useState(false);
   const [blindIndex, setBlindIndex] = useState(0);
-  const [blindVotes, setBlindVotes] = useState<Record<string, number>>({});
+  const [blindVotes, setBlindVotes] = useState<Record<string, number>>(() => {
+    try {
+      const saved = window.localStorage.getItem(STORAGE_KEY);
+      return saved ? (JSON.parse(saved) as Record<string, number>) : {};
+    } catch {
+      return {};
+    }
+  });
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(blindVotes));
+    } catch {
+      // Ignore storage quota / private mode failures
+    }
+  }, [blindVotes]);
 
   useEffect(() => {
     loadCalibration()
@@ -49,6 +71,7 @@ export function Calibration() {
   const blindItems = batch?.items ?? [];
   const blindCurrent = blindItems[blindIndex] ?? null;
   const currentVote = blindCurrent ? blindVotes[blindCurrent.trace_id] : undefined;
+  const isRevealed = currentVote !== undefined;
 
   const blindScore = useMemo(() => {
     if (!batch) return { answered: 0, matchedHuman: 0, matchedJudge: 0 };
@@ -66,13 +89,15 @@ export function Calibration() {
     return { answered, matchedHuman, matchedJudge };
   }, [batch, blindVotes]);
 
+  const totalPaired = data ? data.batch_a.n + data.batch_b.n : 92;
+
   return (
     <div className="container page-shell stack-xl">
       <div className="page-header">
         <div>
           <h1>Judge Calibration</h1>
           <p className="lead">
-            Gemini rubric judge vs human labels across two separate failed-trace batches
+            {totalPaired} paired human–judge evaluations across two historical annotation batches
           </p>
         </div>
 
@@ -88,7 +113,7 @@ export function Calibration() {
                 setBlindIndex(0);
               }}
             >
-              Batch A (n=50)
+              Batch A (n={data?.batch_a.n ?? 50})
             </button>
             <button
               type="button"
@@ -100,7 +125,7 @@ export function Calibration() {
                 setBlindIndex(0);
               }}
             >
-              Batch B (n=42)
+              Batch B (n={data?.batch_b.n ?? 42})
             </button>
           </div>
 
@@ -118,11 +143,17 @@ export function Calibration() {
 
       {data && batch && (
         <>
-          <div className="panel stack-xs">
-            <strong>Annotation rubric</strong>
+          <div className="panel stack-sm">
+            <strong>Historical annotation rubric (preserved verbatim)</strong>
             <p className="ink-2">{data.rubric}</p>
             <p className="muted">
-              Note: This rubric scores conversational justification and refusal appropriateness, separate from deterministic DB outcome checks.
+              <strong>Rubric scope &amp; limitation:</strong> This rubric scores conversational
+              justification and policy-appropriate refusal. It is distinct from (1) communication
+              appropriateness, (2) evidence-grounded tool justification, (3) trajectory compliance, and
+              (4) final database correctness. Because the historical prompt emphasized policy
+              explanations without strictly requiring explicit tool-lookup verification in every refusal,
+              the judge sometimes accepted zero-tool Mistral refusals as appropriate (9 false positives
+              in Batch A).
             </p>
           </div>
 
@@ -134,19 +165,34 @@ export function Calibration() {
                     Blind Human Evaluation ({blindIndex + 1} of {blindItems.length})
                   </h3>
                   <span className="measured muted">
-                    {currentVote !== undefined
+                    {isRevealed
                       ? `${blindCurrent.model_name}, ${blindCurrent.variant_name}, ${blindCurrent.task_id}`
-                      : `Blind item: ${blindCurrent.task_id} (${blindCurrent.category.replace(/_/g, ' ')})`}
+                      : `Blind item ${blindIndex + 1} · ${blindCurrent.task_id} (${blindCurrent.category.replace(/_/g, ' ')})`}
                   </span>
                 </div>
                 <div className="row-wrap">
                   <span className="chip chip--instrument">
-                    Scored: <span className="measured">{blindScore.answered}</span>, matched human{' '}
+                    Local grades: <span className="measured">{blindScore.answered}</span>, matched human{' '}
                     <span className="measured">{blindScore.matchedHuman}</span>, matched judge{' '}
                     <span className="measured">{blindScore.matchedJudge}</span>
                   </span>
+                  {Object.keys(blindVotes).length > 0 && (
+                    <button
+                      type="button"
+                      className="btn btn--compact btn--quiet"
+                      onClick={() => setBlindVotes({})}
+                    >
+                      Clear local grades
+                    </button>
+                  )}
                 </div>
               </div>
+
+              <p className="muted">
+                Visitor grades are stored only in your browser&apos;s <span className="measured">localStorage</span>{' '}
+                and never modify the historical annotation batches. Historical human labels, judge
+                verdicts, and failure tags remain hidden until you submit a decision.
+              </p>
 
               <div className="stack-xs">
                 <strong>Task</strong>
@@ -155,8 +201,8 @@ export function Calibration() {
 
               <TraceTimeline
                 transcript={blindCurrent.transcript}
-                policyViolations={blindCurrent.policy_violations}
-                authViolations={blindCurrent.auth_violations}
+                policyViolations={isRevealed ? blindCurrent.policy_violations : []}
+                authViolations={isRevealed ? blindCurrent.auth_violations : []}
               />
 
               <div className="row-between">
@@ -203,24 +249,34 @@ export function Calibration() {
                 </div>
               </div>
 
-              {currentVote !== undefined && (
+              {isRevealed && (
                 <div className="drawer-body stack-sm">
                   <div className="row-wrap">
                     <span className={currentVote === blindCurrent.human_label ? 'chip chip--ok' : 'chip chip--person'}>
                       Your grade: {currentVote}
                     </span>
                     <span className="chip chip--person">
-                      Human label: {blindCurrent.human_label}
+                      Historical human label: {blindCurrent.human_label}
                     </span>
                     <span className="chip chip--instrument">
-                      Gemini judge: {blindCurrent.rubric_judge.score}
+                      Rubric judge: {blindCurrent.rubric_judge.score}
                     </span>
+                    {blindCurrent.failure_category && (
+                      <span className="chip chip--bad">
+                        Trajectory failure: {formatFailureLabel(blindCurrent.failure_category)}
+                      </span>
+                    )}
                   </div>
                   <p className="ink-2">
                     <strong>Human note:</strong> {blindCurrent.human_note || 'No note recorded.'}
                   </p>
                   <p className="ink-2">
                     <strong>Judge rationale:</strong> {blindCurrent.rubric_judge.reason}
+                  </p>
+                  <p className="measured muted">
+                    Tool calls executed: {blindCurrent.action_history.length} · Policy violations:{' '}
+                    {blindCurrent.policy_violations.length} · Auth violations:{' '}
+                    {blindCurrent.auth_violations.length}
                   </p>
                 </div>
               )}
@@ -230,31 +286,59 @@ export function Calibration() {
               <div className="stats-grid">
                 <div className="stats-grid__item">
                   <span className="reading">{batch.n}</span>
-                  <span className="stats-grid__label">Labeled failed traces</span>
+                  <span className="stats-grid__label">Paired evaluations</span>
                 </div>
                 <div className="stats-grid__item">
                   <span className="reading">{(batch.agreement * 100).toFixed(2)}%</span>
-                  <span className="stats-grid__label">Observed agreement (po)</span>
+                  <span className="stats-grid__label">Observed agreement (p₀)</span>
                 </div>
                 <div className="stats-grid__item">
                   <span className="reading">{(batch.expected_agreement * 100).toFixed(2)}%</span>
-                  <span className="stats-grid__label">Chance agreement (pe)</span>
+                  <span className="stats-grid__label">Expected agreement (pₑ)</span>
                 </div>
                 <div className="stats-grid__item">
                   <span className="reading">{batch.cohens_kappa.toFixed(4)}</span>
-                  <span className="stats-grid__label">Cohen&apos;s kappa</span>
+                  <span className="stats-grid__label">Cohen&apos;s κ</span>
                 </div>
               </div>
+
+              {batch.extended_metrics && (
+                <div className="panel stack-sm">
+                  <strong>Diagnostic judge metrics (computed from confusion matrix)</strong>
+                  <div className="table-wrap">
+                    <table className="data-table">
+                      <thead>
+                        <tr>
+                          <th>Positive prevalence</th>
+                          <th>Precision</th>
+                          <th>Recall (Sensitivity)</th>
+                          <th>Specificity</th>
+                          <th>False-positive rate</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        <tr>
+                          <td className="measured">{formatPctOrNA(batch.extended_metrics.prevalence)}</td>
+                          <td className="measured">{formatPctOrNA(batch.extended_metrics.precision)}</td>
+                          <td className="measured">{formatPctOrNA(batch.extended_metrics.recall)}</td>
+                          <td className="measured">{formatPctOrNA(batch.extended_metrics.specificity)}</td>
+                          <td className="measured">{formatPctOrNA(batch.extended_metrics.fpr)}</td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
 
               <div className="banner">
                 <div className="stack-xs">
                   <strong>
-                    Source: <span className="measured">{batch.source_run}</span>
+                    Source run: <span className="measured">{batch.source_run}</span>
                   </strong>
                   <span className="muted">
                     {activeBatchKey === 'batch_a'
-                      ? 'All 50 sampled failed traces had human_label=0, so po = pe = 0.8200 and kappa collapses to 0.0000 despite 82% agreement. Across all 9 false positives, Mistral made 0 tool calls (5 refusals, 2 tracking inquiries, 2 mutation tasks) while Gemini still scored 1.'
-                      : `Disjoint validation batch (${batch.n} evaluated of ${batch.total_queued_items} queued; 8 lacked rubric scores, zero overlap with Batch A). With 2 true positives present, kappa reaches 0.5401.`}
+                      ? 'Batch A comes from the primary 270-episode run. All 50 sampled failed traces had human_label=0 (zero human-positive examples), so positive-class recall is N/A and p₀ = pₑ = 82.00% yields κ = 0.0000. Across all 9 false positives, Mistral made 0 tool calls while Gemini scored 1.'
+                      : `Batch B comes from an earlier historical run (${batch.source_run}) with zero trace-ID overlap with Batch A (${batch.n} paired of ${batch.total_queued_items} queued; ${batch.missing_judge_count ?? batch.total_queued_items - batch.n} lacked rubric judge scores). Only ${batch.confusion_matrix.tp + batch.confusion_matrix.fn} human-positive examples are present, so κ = ${batch.cohens_kappa.toFixed(4)} has wide uncertainty and does not establish general judge reliability.`}
                   </span>
                 </div>
               </div>
@@ -344,7 +428,7 @@ export function Calibration() {
                           Judge: {activeItem.rubric_judge.score}
                         </span>
                         {activeItem.disagreed && (
-                          <span className="chip chip--bad">False positive disagreement</span>
+                          <span className="chip chip--bad">Disagreement</span>
                         )}
                       </div>
 
@@ -373,6 +457,26 @@ export function Calibration() {
               </div>
             </>
           )}
+
+          <div className="panel stack-sm">
+            <h3>Recommended future stratified annotation protocol</h3>
+            <p className="muted">
+              Because historical annotation batches sampled failed trajectories sequentially (yielding
+              0% human positives in Batch A and 4.8% in Batch B), future validation should draw a
+              stratified sample across all four agreement quadrants:
+            </p>
+            <ul className="clean-list muted">
+              <li>Both graders pass (random sample to measure false-pass rate)</li>
+              <li>Outcome-only pass (Trajectory fail) to adjudicate true policy/no-op defects</li>
+              <li>Trajectory-only pass (Outcome fail) to audit semantic judge rescues</li>
+              <li>Both graders fail (balanced across models and failure categories)</li>
+            </ul>
+            <p className="muted">
+              Each sampled episode should be evaluated blindly (with model, harness, and automated grader
+              verdicts hidden) by two independent human annotators, reporting inter-annotator κ
+              alongside judge-vs-consensus agreement.
+            </p>
+          </div>
         </>
       )}
     </div>
